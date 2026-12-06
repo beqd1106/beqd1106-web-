@@ -419,7 +419,9 @@ $('form').addEventListener('submit', async (e) => {
     state.mineLoaded = false;
   } catch (err) {
     if (err.code === 'auth') { lsDel(LS.key); state.t = ''; return showWelcome(err.message); }
-    showErr(err.message, err.code === 'net' || err.code === 'server');
+    // 写真が向こうで見つからなかったときは、次は全部送り直す
+    if (/写真の送信が途中/.test(err.message || '')) state.uploaded = {};
+    showErr(err.message, err.code === 'net' || err.code === 'server' || /写真の送信が途中/.test(err.message || ''));
   } finally { btn.disabled = false; btn.innerHTML = html; }
 });
 
