@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14324A">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ネタ箱">
+<title>ネタ箱</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css?v=1">
+</head>
+<body>
+<svg width="0" height="0" class="defs" aria-hidden="true">
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.8" fill="currentColor"/><path d="M4 17l5-5 4 4 2.5-2.5L20 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-7-6 16-3-6.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 11v9h14v-9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+
+<!-- はじめての人：招待リンクから開いてもらう -->
+<main id="vWelcome" class="wrap" hidden>
+  <div class="welcome">
+    <img src="icons/icon-192.png" alt="" width="72" height="72" class="w-icon">
+    <h1>ネタ箱</h1>
+    <p class="lead">写真と、キーワードをいくつかタップ。<br>それだけで、会社のSNSの投稿になります。</p>
+    <div class="card stack">
+      <p class="w-step"><b>はじめての方へ</b>担当の人から届いた<strong>招待リンク</strong>を開いてください。ホーム画面のアイコンから開いて鍵が見つからないときは、招待リンクをコピーしてここに貼り付けます。</p>
+      <label class="label" for="inviteIn">招待リンク</label>
+      <input type="text" id="inviteIn" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/netabako/#t=…">
+      <div class="row-btns">
+        <button class="btn btn-secondary" id="pasteBtn" type="button">貼り付け</button>
+        <button class="btn btn-primary" id="inviteGo" type="button">はじめる</button>
+      </div>
+      <div class="alert alert-bad" id="wErr" hidden></div>
+    </div>
+  </div>
+</main>
+
+<!-- アプリ本体 -->
+<div id="vApp" hidden>
+  <header class="appbar">
+    <div class="appbar-in">
+      <div class="who"><span class="logo" aria-hidden="true"></span><div><b>ネタ箱</b><small id="meName"></small></div></div>
+      <nav class="seg" role="tablist" aria-label="画面の切り替え">
+        <button role="tab" id="tabSend" aria-selected="true">送る</button>
+        <button role="tab" id="tabMine" aria-selected="false">自分のネタ</button>
+      </nav>
+    </div>
+  </header>
+
+  <div id="install" class="install" hidden>
+    <div class="wrap">
+      <div class="install-in">
+        <span class="i-badge"><svg><use href="#i-share"/></svg></span>
+        <div><b>ホーム画面に追加すると、アプリとして開けます</b><span id="installHow"></span></div>
+        <button class="icon-btn" id="installClose" aria-label="閉じる"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <div class="install-actions" id="installActions"></div>
+    </div>
+  </div>
+
+  <!-- 送る -->
+  <main id="vSend" class="wrap">
+    <div id="stockLine" class="stockline"></div>
+    <div id="themeBox"></div>
+
+    <form id="form" class="stack-lg" novalidate>
+      <!-- 1. 写真 -->
+      <section class="card" aria-labelledby="h1">
+        <div class="sec-h"><span class="num">1</span><h2 id="h1">写真</h2><em>なくても送れます</em></div>
+        <div id="pick" class="pick">
+          <label class="pick-btn primary">
+            <input type="file" accept="image/*" capture="environment" id="fileCam" class="sr">
+            <svg><use href="#i-camera"/></svg><span>カメラで撮る</span>
+          </label>
+          <label class="pick-btn">
+            <input type="file" accept="image/*" id="fileLib" class="sr">
+            <svg><use href="#i-image"/></svg><span>アルバムから</span>
+          </label>
+        </div>
+        <div id="preview" class="preview" hidden>
+          <img id="previewImg" alt="送る写真">
+          <div class="preview-bar"><span id="previewInfo"></span><button type="button" class="btn btn-ghost btn-sm" id="changePhoto">撮り直す</button></div>
+          <label class="check" id="faceBox">
+            <input type="checkbox" id="faceChecked">
+            <span><b>写っている人に「SNSに出してOK」と確認しました</b><br><small>人が写っていない写真もチェックしてください。顧客名・画面の文字はAIと確認担当も見ます</small></span>
+          </label>
+        </div>
+      </section>
+
+      <!-- 2. キーワード -->
+      <section class="card" aria-labelledby="h2">
+        <div class="sec-h"><span class="num">2</span><h2 id="h2">どんな場面？</h2><em>タップで選ぶ・いくつでも</em></div>
+        <div class="chips" id="kwChips"></div>
+        <div class="add-kw">
+          <input type="text" id="kwIn" maxlength="20" placeholder="自分で足す（例：〇〇部、歓迎会）" enterkeyhint="done">
+          <button type="button" class="btn btn-secondary btn-sm" id="kwAdd"><svg><use href="#i-plus"/></svg>足す</button>
+        </div>
+      </section>
+
+      <!-- 3. 切り口 -->
+      <section class="card" aria-labelledby="h3">
+        <div class="sec-h"><span class="num">3</span><h2 id="h3">何がよかった？</h2><em>3つまで</em></div>
+        <div class="chips" id="angleChips"></div>
+        <label class="label mt" for="memo">ひとこと<em>15字くらいでOK</em></label>
+        <textarea id="memo" rows="3" maxlength="400" placeholder="例：入社2か月の〇〇さんが、初めて一人でお客さま先へ"></textarea>
+        <div class="memo-foot"><span class="mic"><svg><use href="#i-mic"/></svg>キーボードのマイクで話すと早い</span><span><span id="memoCount">0</span> / 400</span></div>
+        <p class="hint">名前・数字・ちょっとした出来事が1つ入ると、投稿の文がぐっと具体的になります。</p>
+      </section>
+
+      <!-- そのほか -->
+      <details class="card more" id="more">
+        <summary><span>そのほか<small class="muted">　急ぎ・ストーリーズだけ など</small></span><svg><use href="#i-chev"/></svg></summary>
+        <div class="stack">
+          <label class="switch"><span><b>急ぎ</b><small>イベントの告知など、早めに出したいとき</small></span><input type="checkbox" id="urgent"></label>
+          <label class="switch"><span><b>ストーリーズだけ</b><small>気軽な1枚。24時間で消えるストーリーズにだけ出します</small></span><input type="checkbox" id="storyOnly"></label>
+          <div><span class="label">テーマ<em>選ばなくてもAIが決めます</em></span><div class="chips" id="pillarChips"></div></div>
+        </div>
+      </details>
+
+      <div class="alert alert-bad" id="err" role="alert" hidden></div>
+    </form>
+  </main>
+
+  <!-- 送ったあと -->
+  <main id="vDone" class="wrap" hidden>
+    <div class="done card">
+      <div class="done-mark"><svg><use href="#i-check"/></svg></div>
+      <h2>受け取りました</h2>
+      <p class="muted" id="doneSub">ありがとうございます。</p>
+      <ol class="flow">
+        <li class="on"><b>受付</b><span>いま</span></li>
+        <li><b>AIが文を下書き</b><span>PCが付いているとき</span></li>
+        <li><b>担当が確認</b><span>写り込みもチェック</span></li>
+        <li><b>予約して公開</b><span>出たらお知らせします</span></li>
+      </ol>
+      <div class="row-btns">
+        <button class="btn btn-primary" id="again" type="button">もう1つ送る</button>
+        <button class="btn btn-secondary" id="toMine" type="button">自分のネタへ</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- 自分のネタ -->
+  <main id="vMine" class="wrap" hidden>
+    <div class="mine-head card">
+      <div><small>これまでに送ったネタ</small><b id="mineCount">0</b><span>件</span></div>
+      <p id="mineNote" class="muted"></p>
+    </div>
+    <div id="mineList" class="mine-list"></div>
+    <div class="sign-out"><button class="btn btn-ghost btn-sm" id="signOut" type="button">この端末から鍵を外す</button></div>
+  </main>
+
+  <div class="sendbar" id="bar">
+    <div class="sendbar-in">
+      <span class="need" id="need"></span>
+      <button class="btn btn-primary btn-send" id="submit" type="submit" form="form"><svg><use href="#i-send"/></svg>送る</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript><p class="wrap">JavaScript をオンにしてください。</p></noscript>
+<script src="app.js?v=1"></script>
+</body>
+</html>

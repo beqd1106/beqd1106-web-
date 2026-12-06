@@ -1,3 +1,5 @@
+import { handleNetabako } from "./_worker/netabako.js";
+
 /**
  * beqd1106-web — Cloudflare Worker
  * 静的アセット配信 + Claude AI API プロキシ
@@ -349,6 +351,11 @@ export default {
     // 介護事業所向け提案の共有ページ（/care/ 以下はパスワードで守る）
     if (url.pathname === "/care" || url.pathname.startsWith("/care/")) {
       return handleCareHub(request, env, url);
+    }
+
+    // 社内SNS投稿アプリ「ネタ箱」（配信＋Apps Script への中継）
+    if (url.pathname === "/netabako" || url.pathname.startsWith("/netabako/")) {
+      return handleNetabako(request, env, url);
     }
 
     // 静的アセット配信

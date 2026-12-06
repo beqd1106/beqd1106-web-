@@ -5,7 +5,7 @@ main = "worker.js"
 [assets]
 directory = "."
 binding = "ASSETS"
-run_worker_first = ["/care", "/care/*"]
+run_worker_first = ["/care", "/care/*", "/netabako", "/netabako/*"]
 
 [ai]
 binding = "AI"
@@ -13,3 +13,7 @@ binding = "AI"
 [[kv_namespaces]]
 binding = "CARE_HUB"
 id = "48383a4b0d544bc1b124d3de6d5f7cc9"
+
+[vars]
+# ネタ箱（/netabako/）の中継先：Google Apps Script のウェブアプリ。鍵は一人ずつ別で、この URL だけでは何もできない
+NETABAKO_GAS_URL = "https://script.google.com/macros/s/AKfycbz9ylbjVmo2TGIFsEPopKVdbd2JBzGhdPjnPSBsxnPBYN0x_FHnGDsU1NBUY50atYA/exec"

@@ -3,3 +3,4 @@
 *.toml
 *.py
 *.md
+_worker
