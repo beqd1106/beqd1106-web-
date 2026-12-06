@@ -6,7 +6,9 @@
 const API = '/netabako/api';
 const LS = { key: 'netabako.t', draft: 'netabako.draft', install: 'netabako.installClosed' };
 const $ = (id) => document.getElementById(id);
-const state = { t: '', data: null, dataUrl: null, kw: [], angles: [], pillar: '', sid: '', mineLoaded: false };
+const MAX_PHOTOS = 10;
+// photos: [{file, thumb(objectURL)}]。送るときに1枚ずつ整えて送る（一度に全部読み込むと iPhone で落ちやすい）
+const state = { t: '', data: null, photos: [], uploaded: {}, kw: [], angles: [], pillar: '', sid: '', mineLoaded: false };
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -92,8 +94,8 @@ async function startApp() {
     const d = await api('formInit');
     state.data = d;
     $('meName').textContent = d.me + ' さん';
-    renderTheme(d.theme); renderStock(d.stock);
-    renderKeywords(); renderAngles(); renderPillars();
+    renderTheme(d.theme); renderStock(d.stock); renderSuggest();
+    renderKeywords(); renderAngles(); renderPillars(); renderDests();
     updateNeed();
   } catch (e) {
     if (e.code === 'auth') { lsDel(LS.key); state.t = ''; cleanUrl(); return showWelcome(e.message); }
@@ -162,100 +164,214 @@ $('pillarChips').addEventListener('click', (e) => {
 function updatePlaceholder() {
   const list = (state.data && state.data.angles) || [];
   const last = state.angles.length ? list.find((a) => a.name === state.angles[state.angles.length - 1]) : null;
-  $('memo').placeholder = last ? last.hint : (state.dataUrl ? '例：新人歓迎ランチ。3年目の先輩が幹事' : '例：入社前は黙々と作業する印象。実際は相談が多い');
+  $('memo').placeholder = last ? last.hint : (state.photos.length ? '例：新人歓迎ランチ。3年目の先輩が幹事' : '例：入社前は黙々と作業する印象。実際は相談が多い');
 }
 function count() { $('memoCount').textContent = $('memo').value.length; }
 $('memo').addEventListener('input', () => { count(); updateNeed(); saveDraft(); });
-['urgent', 'storyOnly', 'faceChecked'].forEach((id) => $(id).addEventListener('change', () => { $('faceBox').classList.remove('attn'); updateNeed(); saveDraft(); }));
+$('faceChecked').addEventListener('change', () => { $('faceBox').classList.remove('attn'); updateNeed(); saveDraft(); });
+['toFeed', 'toStory', 'toReel', 'toThreads'].forEach((id) => $(id).addEventListener('change', () => { renderSuggest(); updateNeed(); saveDraft(); }));
 
 /* ---------------- 下書きを端末に残す（カメラから戻ったときや電波切れでも消えない） ---------------- */
 function saveDraft() {
   lsSet(LS.draft, JSON.stringify({ kw: state.kw, angles: state.angles, pillar: state.pillar, memo: $('memo').value,
-    urgent: $('urgent').checked, storyOnly: $('storyOnly').checked, sid: state.sid, at: Date.now() }));
+    to: dests(), when: whenMode(), whenAt: $('whenAt').value, sid: state.sid, at: Date.now() }));
 }
 function restoreDraft() {
   let d = null; try { d = JSON.parse(lsGet(LS.draft) || 'null'); } catch (e) { d = null; }
   if (!d || Date.now() - (d.at || 0) > 3 * 86400000) { state.sid = newSid(); return; }
   state.kw = d.kw || []; state.angles = d.angles || []; state.pillar = d.pillar || '';
-  $('memo').value = d.memo || ''; $('urgent').checked = !!d.urgent; $('storyOnly').checked = !!d.storyOnly;
+  $('memo').value = d.memo || '';
+  if (d.to) { $('toFeed').checked = !!d.to.feed; $('toStory').checked = !!d.to.story; $('toReel').checked = !!d.to.reel; $('toThreads').checked = !!d.to.threads; }
+  if (d.when) setWhen(d.when, d.whenAt || '');
   state.sid = d.sid || newSid(); count();
 }
 function clearDraft() { lsDel(LS.draft); }
 
-/* ---------------- 写真：Instagram 向けに整える（JPEG・縦横比 4:5〜1.91:1・幅1080px・位置情報なし） ---------------- */
+/* ---------------- 写真：Instagram 向けに整える（JPEG・幅1080px・位置情報なし） ---------------- */
 async function loadBitmap(file) {
   if ('createImageBitmap' in window) {
     try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { /* 下へ */ }
   }
-  return await new Promise((ok, ng) => {
-    const img = new Image();
-    img.onload = () => ok(img);
-    img.onerror = () => ng(new Error('この写真は読み込めませんでした。別の写真を選んでください'));
-    img.src = URL.createObjectURL(file);
-  });
+  const url = URL.createObjectURL(file);
+  try {
+    return await new Promise((ok, ng) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = () => ng(new Error('読み込めない写真がありました。別の写真を選んでください'));
+      img.src = url;
+    });
+  } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
 }
-function fitForInstagram(src) {
+/** 1枚なら縦横比 4:5〜1.91:1 のまま。複数枚（カルーセル）は全部を 4:5 にそろえる（2枚目以降が勝手に切られないように） */
+function fitForInstagram(src, force45) {
   const w = src.width, h = src.height, r = w / h;
-  const MIN = 4 / 5, MAX = 1.91, OUT_W = 1080, CROP_OK = 0.15;
+  const MIN = 4 / 5, MAX = force45 ? 4 / 5 : 1.91, OUT_W = 1080, CROP_OK = 0.15;
   const target = Math.min(Math.max(r, MIN), MAX);
   const cw = OUT_W, ch = Math.round(OUT_W / target);
   const c = document.createElement('canvas'); c.width = cw; c.height = ch;
   const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
   const loss = r < MIN ? 1 - r / MIN : (r > MAX ? 1 - MAX / r : 0);
-  let note = '';
   if (loss === 0) {
     g.drawImage(src, 0, 0, cw, ch);
   } else if (loss <= CROP_OK) {
     if (r < MIN) { const sh = w / MIN, sy = (h - sh) * 0.4; g.drawImage(src, 0, sy, w, sh, 0, 0, cw, ch); }
     else { const sw = h * MAX, sx = (w - sw) / 2; g.drawImage(src, sx, 0, sw, h, 0, 0, cw, ch); }
-    note = '端を少し切りました';
   } else {
+    // 余白は同じ写真を大きくして暗くしたもので埋める（ぼかしが効かない端末でも暗い背景になる）
     const cover = Math.max(cw / w, ch / h);
     g.filter = 'blur(28px) brightness(.8)';
     g.drawImage(src, (cw - w * cover) / 2, (ch - h * cover) / 2, w * cover, h * cover);
     g.filter = 'none';
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 0, cw, ch);
     const fit = Math.min(cw / w, ch / h);
     g.drawImage(src, (cw - w * fit) / 2, (ch - h * fit) / 2, w * fit, h * fit);
-    note = '全体が入るように背景を足しました';
   }
-  return { dataUrl: c.toDataURL('image/jpeg', 0.86), note };
+  const url = c.toDataURL('image/jpeg', 0.86);
+  c.width = 0; c.height = 0; // メモリをすぐ返す
+  return url;
 }
-async function onFile(e) {
-  const f = e.target.files && e.target.files[0];
-  const label = e.target.closest('.pick-btn');
-  if (!f) return;
+/** 一覧用の小さな見本（元の写真は送るときまで読まない） */
+async function makeThumb(file) {
+  const bmp = await loadBitmap(file);
+  const s = 360 / Math.max(bmp.width, bmp.height);
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  if (bmp.close) bmp.close();
+  const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.8));
+  c.width = 0; c.height = 0;
+  return URL.createObjectURL(blob);
+}
+async function addFiles(files, label) {
   $('err').hidden = true;
-  if (!/^image\//.test(f.type || 'image/')) { showErr('写真のファイルを選んでください'); e.target.value = ''; return; }
-  label.classList.add('busy'); const span = label.querySelector('span'); const txt = span.textContent; span.textContent = '整えています…';
+  const list = Array.from(files || []).filter((f) => /^image\//.test(f.type || 'image/'));
+  if (!list.length) return;
+  const room = MAX_PHOTOS - state.photos.length;
+  if (room <= 0) return toast('写真は' + MAX_PHOTOS + '枚までです');
+  if (list.length > room) toast('写真は' + MAX_PHOTOS + '枚までなので、先頭の' + room + '枚にしました');
+  const span = label && label.querySelector('span'); const txt = span ? span.textContent : '';
+  if (label) { label.classList.add('busy'); }
   try {
-    const bmp = await loadBitmap(f);
-    const out = fitForInstagram(bmp);
-    if (bmp.close) bmp.close();
-    state.dataUrl = out.dataUrl;
-    $('previewImg').src = out.dataUrl;
-    $('previewInfo').textContent = out.note || 'このまま使えます';
-    $('pick').hidden = true; $('preview').hidden = false; $('preview').classList.add('fade-in');
-    $('faceChecked').checked = false;
-    updatePlaceholder(); updateNeed();
-  } catch (err) { showErr(err.message || String(err)); }
-  finally { label.classList.remove('busy'); span.textContent = txt; e.target.value = ''; }
+    const picked = list.slice(0, room);
+    for (let i = 0; i < picked.length; i++) {
+      if (span) span.textContent = '読み込み中 ' + (i + 1) + '/' + picked.length;
+      try { state.photos.push({ file: picked[i], thumb: await makeThumb(picked[i]) }); }
+      catch (e) { toast(e.message || '読み込めない写真がありました'); }
+    }
+    photosChanged();
+  } finally { if (label) { label.classList.remove('busy'); if (span) span.textContent = txt; } }
 }
-$('fileCam').addEventListener('change', onFile);
-$('fileLib').addEventListener('change', onFile);
-$('changePhoto').onclick = () => { state.dataUrl = null; $('preview').hidden = true; $('pick').hidden = false; $('faceChecked').checked = false; updatePlaceholder(); updateNeed(); };
+function photosChanged() {
+  state.uploaded = {}; // 並びや枚数が変わったら送り直す
+  $('faceChecked').checked = false;
+  renderPhotos(); renderDests(); updatePlaceholder(); updateNeed();
+}
+function renderPhotos() {
+  const n = state.photos.length;
+  $('pick').hidden = n > 0; $('preview').hidden = n === 0;
+  if (!n) { $('thumbs').innerHTML = ''; return; }
+  $('thumbs').innerHTML = state.photos.map((p, i) => `<li class="th">
+      <img src="${p.thumb}" alt="${i + 1}枚目">
+      <span class="no ${i === 0 ? 'cover' : ''}">${i === 0 ? '表紙' : i + 1}</span>
+      <button type="button" class="del" data-i="${i}" aria-label="${i + 1}枚目を外す"><svg><use href="#i-x"/></svg></button>
+      ${n > 1 ? `<span class="mv"><button type="button" data-mv="-1" data-i="${i}" aria-label="前へ" ${i === 0 ? 'disabled' : ''}><svg><use href="#i-left"/></svg></button><button type="button" data-mv="1" data-i="${i}" aria-label="後ろへ" ${i === n - 1 ? 'disabled' : ''}><svg><use href="#i-right"/></svg></button></span>` : ''}
+    </li>`).join('') + (n < MAX_PHOTOS ? `<li><label class="th-add"><input type="file" accept="image/*" multiple class="sr" id="fileMore"><svg><use href="#i-plus"/></svg>追加</label></li>` : '');
+  const more = $('fileMore');
+  if (more) more.addEventListener('change', (e) => { addFiles(e.target.files, null); e.target.value = ''; });
+  $('previewInfo').textContent = n === 1 ? '1枚。もう少し足すと、スワイプで見る投稿（カルーセル）になります' : n + '枚。1枚目が表紙です。矢印で並べ替えできます';
+}
+$('thumbs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = Number(b.dataset.i);
+  if (b.classList.contains('del')) {
+    const [gone] = state.photos.splice(i, 1);
+    if (gone) URL.revokeObjectURL(gone.thumb);
+  } else if (b.dataset.mv) {
+    const j = i + Number(b.dataset.mv);
+    if (j < 0 || j >= state.photos.length) return;
+    [state.photos[i], state.photos[j]] = [state.photos[j], state.photos[i]];
+  } else return;
+  photosChanged();
+});
+$('fileCam').addEventListener('change', (e) => { addFiles(e.target.files, e.target.closest('.pick-btn')); e.target.value = ''; });
+$('fileLib').addEventListener('change', (e) => { addFiles(e.target.files, e.target.closest('.pick-btn')); e.target.value = ''; });
+
+/* ---------------- 出し先・いつ ---------------- */
+function dests() { return { feed: $('toFeed').checked, story: $('toStory').checked, reel: $('toReel').checked, threads: $('toThreads').checked }; }
+function renderDests() {
+  const has = state.photos.length > 0;
+  $('toReel').disabled = !has;
+  if (!has) $('toReel').checked = false;
+  $('reelSub').textContent = has ? '写真から動画を自動で作る' : '写真があるときに選べます';
+  $('feedSub').textContent = has ? (state.photos.length > 1 ? state.photos.length + '枚をスワイプで見せる' : 'Instagram に残る投稿') : '文字のカードを作って出す';
+  renderSuggest();
+}
+function whenMode() { const r = document.querySelector('input[name=when]:checked'); return r ? r.value : 'auto'; }
+function setWhen(mode, at) {
+  const r = document.querySelector(`input[name=when][value="${mode}"]`); if (r) r.checked = true;
+  if (at) $('whenAt').value = at;
+  $('whenPick').hidden = mode !== 'pick';
+}
+const WD = '日月火水木金土';
+function fmtWhen(d) { return (d.getMonth() + 1) + '/' + d.getDate() + '(' + WD[d.getDay()] + ') ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function localInput(d) { const z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes()); }
+/** 選んだ出し先のうち、いちばん早い「おすすめ」を出す */
+function renderSuggest() {
+  const sg = (state.data && state.data.suggest) || {};
+  const to = dests();
+  const keys = [to.feed && 'ig', to.story && 'st', to.reel && 're', to.threads && 'th'].filter(Boolean);
+  const ds = keys.map((k) => sg[k] && new Date(sg[k])).filter((d) => d && !isNaN(d)).sort((a, b) => a - b);
+  $('suggestTxt').textContent = ds.length ? 'おすすめ：' + fmtWhen(ds[0]) + ' ごろ（確認がすんだら確定）' : 'おすすめの時間に予約します';
+}
+document.querySelectorAll('input[name=when]').forEach((r) => r.addEventListener('change', () => {
+  $('whenPick').hidden = whenMode() !== 'pick';
+  if (whenMode() === 'pick' && !$('whenAt').value) {
+    const d = new Date(Date.now() + 86400000); d.setHours(12, 0, 0, 0); $('whenAt').value = localInput(d);
+  }
+  updateNeed(); saveDraft();
+}));
+$('whenAt').addEventListener('change', () => { updateNeed(); saveDraft(); });
+function renderQuickDays() {
+  const out = [];
+  const base = new Date(); base.setHours(12, 0, 0, 0);
+  [['今日の夜', 0, 19], ['明日の昼', 1, 12], ['明日の夜', 1, 19]].forEach(([l, add, h]) => {
+    const d = new Date(base.getTime() + add * 86400000); d.setHours(h, 0, 0, 0);
+    if (d.getTime() > Date.now() + 3600000) out.push([l, d]);
+  });
+  const sat = new Date(base); sat.setDate(sat.getDate() + ((6 - sat.getDay() + 7) % 7 || 7)); sat.setHours(12, 0, 0, 0);
+  out.push(['今度の土曜の昼', sat]);
+  $('quickDays').innerHTML = out.map(([l, d]) => `<button type="button" class="chip" data-at="${localInput(d)}">${esc(l)}</button>`).join('');
+}
+$('quickDays').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; $('whenAt').value = b.dataset.at; updateNeed(); saveDraft(); });
+renderQuickDays();
+$('whenAt').min = localInput(new Date(Date.now() + 3600000));
 
 /* ---------------- 送れるかどうかを常に見せる ---------------- */
 function missing() {
   const memo = $('memo').value.trim();
+  const has = state.photos.length > 0;
   const hasWords = state.kw.length || state.angles.length || memo.length >= 2;
   if (!hasWords) return 'キーワードか「何がよかった？」を1つ選ぶ';
-  if (!state.dataUrl && !state.kw.length && memo.length < 2) return '写真がないときは、キーワードかひとことを入れる';
-  if (state.dataUrl && !$('faceChecked').checked) return '写っている人の確認にチェック';
+  if (!has && !state.kw.length && memo.length < 2) return '写真がないときは、キーワードかひとことを入れる';
+  if (has && !$('faceChecked').checked) return '写っている人の確認にチェック';
+  const to = dests();
+  if (!to.feed && !to.story && !to.reel && !to.threads) return '出し先を1つ選ぶ';
+  if (whenMode() === 'pick') {
+    const d = new Date($('whenAt').value);
+    if (isNaN(d)) return '出したい日時を入れる';
+    if (d.getTime() < Date.now() + 30 * 60000) return '日時は30分以上あとにする';
+  }
   return '';
+}
+function summary() {
+  const to = dests();
+  const where = [to.feed && 'フィード', to.story && 'ストーリーズ', to.reel && 'リール', to.threads && 'Threads'].filter(Boolean).join('・');
+  const n = state.photos.length;
+  const when = whenMode() === 'asap' ? 'なるべく早く' : whenMode() === 'pick' && $('whenAt').value ? fmtWhen(new Date($('whenAt').value)) : 'おまかせ';
+  return (n ? '写真' + n + '枚' : '写真なし') + '／' + (where || '出し先なし') + '／' + when;
 }
 function updateNeed() {
   const m = missing();
-  $('need').textContent = m ? 'あと：' + m : '送れます';
+  $('need').textContent = m ? 'あと：' + m : summary();
   $('need').classList.toggle('ready', !m);
 }
 function showErr(msg, retry) {
@@ -274,17 +390,31 @@ $('form').addEventListener('submit', async (e) => {
     else showErr('あと少し：' + m);
     return;
   }
-  const btn = $('submit'); btn.disabled = true; const html = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>送っています…';
+  const btn = $('submit'); btn.disabled = true; const html = btn.innerHTML;
+  const say = (t) => { btn.innerHTML = '<span class="spin"></span>' + esc(t); };
   saveDraft();
   try {
+    // 写真は1枚ずつ整えて送る（途中で切れても、届いた分は次に送り直さない）
+    const n = state.photos.length;
+    for (let i = 0; i < n; i++) {
+      if (state.uploaded[i]) continue;
+      say(n > 1 ? '写真 ' + (i + 1) + '/' + n + ' を送っています' : '写真を送っています');
+      const bmp = await loadBitmap(state.photos[i].file);
+      const url = fitForInstagram(bmp, n > 1);
+      if (bmp.close) bmp.close();
+      await api('upload', { submissionId: state.sid, index: i, imageDataUrl: url });
+      state.uploaded[i] = true;
+    }
+    say('送っています…');
+    const mode = whenMode();
     const r = await api('submit', {
       keywords: state.kw, angles: state.angles, memo: $('memo').value.trim(), pillar: state.pillar,
-      urgent: $('urgent').checked, storyOnly: $('storyOnly').checked, faceChecked: $('faceChecked').checked,
-      imageDataUrl: state.dataUrl, submissionId: state.sid,
+      faceChecked: $('faceChecked').checked, imageCount: n, submissionId: state.sid,
+      to: dests(), when: mode === 'pick' ? new Date($('whenAt').value).toISOString() : mode,
     });
     renderStock(r.stock);
     clearDraft();
-    $('doneSub').textContent = $('storyOnly').checked ? 'ストーリーズ用に受け取りました。確認が済んだら出ます。' : 'ありがとうございます。出る日が決まったら「自分のネタ」に表示されます。';
+    $('doneSub').textContent = summary() + '。出る日が決まったら「自分のネタ」に表示されます。';
     show('done');
     state.mineLoaded = false;
   } catch (err) {
@@ -294,10 +424,12 @@ $('form').addEventListener('submit', async (e) => {
 });
 
 function resetForm() {
-  state.dataUrl = null; state.kw = []; state.angles = []; state.pillar = ''; state.sid = newSid();
-  $('memo').value = ''; count(); $('urgent').checked = false; $('storyOnly').checked = false; $('faceChecked').checked = false;
-  $('preview').hidden = true; $('pick').hidden = false; $('more').open = false;
-  renderKeywords(); renderAngles(); renderPillars(); updateNeed();
+  state.photos.forEach((p) => URL.revokeObjectURL(p.thumb));
+  state.photos = []; state.uploaded = {}; state.kw = []; state.angles = []; state.pillar = ''; state.sid = newSid();
+  $('memo').value = ''; count(); $('faceChecked').checked = false;
+  $('toFeed').checked = true; $('toStory').checked = true; $('toReel').checked = false; $('toThreads').checked = true;
+  setWhen('auto', ''); $('more').open = false;
+  renderPhotos(); renderDests(); renderKeywords(); renderAngles(); renderPillars(); updateNeed();
 }
 $('again').onclick = () => { resetForm(); show('send'); };
 $('toMine').onclick = () => show('mine');
@@ -324,12 +456,12 @@ async function loadMine() {
     if (!d.list.length) { $('mineList').innerHTML = '<div class="empty card"><b>まだ送っていません</b>「送る」から1枚どうぞ。写真がなくても送れます。</div>'; return; }
     const cls = { '公開': 'b-ok', '掲載予定': 'b-ink', '確認待ち': 'b-warn', '下書き中': 'b-muted', '今回は見送り': 'b-muted', '確認中': 'b-bad' };
     $('mineList').innerHTML = d.list.map((x) => {
-      const plan = [x.igAt ? 'Instagram ' + x.igAt : '', x.stAt ? 'ストーリーズ ' + x.stAt : '', x.thAt ? 'Threads ' + x.thAt : ''].filter(Boolean).join('　');
+      const plan = [x.igAt ? 'フィード ' + x.igAt : '', x.stAt ? 'ストーリーズ ' + x.stAt : '', x.reAt ? 'リール ' + x.reAt : '', x.thAt ? 'Threads ' + x.thAt : ''].filter(Boolean).join('　');
       const ok = (u) => /^https:\/\/(www\.)?(instagram\.com|threads\.net|threads\.com)\//.test(String(u || ''));
-      const links = [ok(x.igUrl) ? `<a href="${esc(x.igUrl)}" target="_blank" rel="noopener noreferrer">Instagramで見る</a>` : '', ok(x.thUrl) ? `<a href="${esc(x.thUrl)}" target="_blank" rel="noopener noreferrer">Threadsで見る</a>` : '', x.stDone ? '<span class="muted">ストーリーズに出ました</span>' : ''].filter(Boolean).join('');
+      const links = [ok(x.igUrl) ? `<a href="${esc(x.igUrl)}" target="_blank" rel="noopener noreferrer">Instagramで見る</a>` : '', ok(x.thUrl) ? `<a href="${esc(x.thUrl)}" target="_blank" rel="noopener noreferrer">Threadsで見る</a>` : '', ok(x.reUrl) ? `<a href="${esc(x.reUrl)}" target="_blank" rel="noopener noreferrer">リールを見る</a>` : '', x.stDone ? '<span class="muted">ストーリーズに出ました</span>' : ''].filter(Boolean).join('');
       const stats = [x.igStat ? 'IG ' + x.igStat : '', x.thStat ? 'Threads ' + x.thStat : ''].filter(Boolean).join(' / ');
       return `<div class="mi"><div class="mi-top"><span class="mi-what">${esc(x.what || '（写真）')}</span><span class="badge ${cls[x.state] || 'b-muted'}">${esc(x.state)}</span></div>
-        <div class="mi-sub"><span>${esc(x.received)} に送信</span>${x.photo ? '<span>写真あり</span>' : '<span>写真なし</span>'}${plan ? `<span>予定 ${esc(plan)}</span>` : ''}</div>
+        <div class="mi-sub"><span>${esc(x.received)} に送信</span>${x.photo ? '<span>写真' + (x.photos || 1) + '枚</span>' : '<span>写真なし</span>'}${plan ? `<span>予定 ${esc(plan)}</span>` : ''}</div>
         ${stats ? `<div class="mi-sub"><span>反応 ${esc(stats)}</span></div>` : ''}${links ? `<div class="mi-links">${links}</div>` : ''}</div>`;
     }).join('');
   } catch (e) {

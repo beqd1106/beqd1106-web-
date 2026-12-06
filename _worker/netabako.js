@@ -12,7 +12,8 @@ const TOKEN_RE = /^[0-9a-f]{40,128}$/;
 const ACTIONS = {
   formInit: [],
   mine: [],
-  submit: ['keywords', 'angles', 'memo', 'pillar', 'urgent', 'storyOnly', 'faceChecked', 'imageDataUrl', 'submissionId'],
+  submit: ['keywords', 'angles', 'memo', 'pillar', 'urgent', 'storyOnly', 'faceChecked', 'imageDataUrl', 'submissionId', 'imageCount', 'to', 'when'],
+  upload: ['submissionId', 'index', 'imageDataUrl'],
 };
 
 const SECURITY_HEADERS = {
@@ -85,6 +86,15 @@ async function proxy(request, env, url) {
   if (out.imageDataUrl != null && (typeof out.imageDataUrl !== 'string' || !/^data:image\/(jpeg|png);base64,/.test(out.imageDataUrl))) {
     return json({ ok: false, error: '写真の形式が読めません' }, 400);
   }
+  if (body.action === 'upload' && (typeof out.imageDataUrl !== 'string' || !Number.isInteger(out.index) || out.index < 0 || out.index > 9)) {
+    return json({ ok: false, error: '写真の形式が読めません' }, 400);
+  }
+  if (out.to != null) {
+    if (typeof out.to !== 'object' || Array.isArray(out.to)) return json({ ok: false, error: '出し先の形が違います' }, 400);
+    out.to = { feed: out.to.feed === true, story: out.to.story === true, reel: out.to.reel === true, threads: out.to.threads === true };
+  }
+  if (out.when != null && (typeof out.when !== 'string' || out.when.length > 40)) return json({ ok: false, error: '日時の形が違います' }, 400);
+  if (out.imageCount != null && !(Number.isInteger(out.imageCount) && out.imageCount >= 0 && out.imageCount <= 10)) return json({ ok: false, error: '写真の枚数が違います' }, 400);
 
   let res;
   try {

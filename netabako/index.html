@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=1">
+<link rel="stylesheet" href="app.css?v=2">
 </head>
 <body>
 <svg width="0" height="0" class="defs" aria-hidden="true">
@@ -30,6 +30,13 @@
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 11v9h14v-9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12h16M12 4v16" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-story" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.2 1.6"/></symbol>
+  <symbol id="i-reel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9h17M8 4.5L10.5 9M13.5 4.5L16 9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 12.2v4.6l4-2.3z" fill="currentColor"/></symbol>
+  <symbol id="i-thread" viewBox="0 0 24 24"><path d="M16.5 11.2c-.2-3-2-4.7-4.6-4.7-2.4 0-4 1.4-4.4 3.3M12 20c-4.4 0-7-3.1-7-8s2.6-8 7-8c3.8 0 6.3 2.2 6.9 6.2M16.6 11c2 .8 3 2.3 3 4 0 2.6-2.3 4.3-5.2 4.3-2.4 0-4.2-1.2-4.2-3.2 0-2.1 2-3.2 4.6-3.2 1 0 1.9.1 2.7.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 </svg>
 
@@ -83,20 +90,20 @@
     <form id="form" class="stack-lg" novalidate>
       <!-- 1. 写真 -->
       <section class="card" aria-labelledby="h1">
-        <div class="sec-h"><span class="num">1</span><h2 id="h1">写真</h2><em>なくても送れます</em></div>
+        <div class="sec-h"><span class="num">1</span><h2 id="h1">写真</h2><em>10枚まで・なくても送れます</em></div>
         <div id="pick" class="pick">
           <label class="pick-btn primary">
+            <input type="file" accept="image/*" multiple id="fileLib" class="sr">
+            <svg><use href="#i-image"/></svg><span>アルバムから選ぶ</span><small>まとめて選べます</small>
+          </label>
+          <label class="pick-btn">
             <input type="file" accept="image/*" capture="environment" id="fileCam" class="sr">
             <svg><use href="#i-camera"/></svg><span>カメラで撮る</span>
           </label>
-          <label class="pick-btn">
-            <input type="file" accept="image/*" id="fileLib" class="sr">
-            <svg><use href="#i-image"/></svg><span>アルバムから</span>
-          </label>
         </div>
         <div id="preview" class="preview" hidden>
-          <img id="previewImg" alt="送る写真">
-          <div class="preview-bar"><span id="previewInfo"></span><button type="button" class="btn btn-ghost btn-sm" id="changePhoto">撮り直す</button></div>
+          <ol class="thumbs" id="thumbs" aria-label="選んだ写真（左が1枚目）"></ol>
+          <p class="preview-bar"><span id="previewInfo"></span></p>
           <label class="check" id="faceBox">
             <input type="checkbox" id="faceChecked">
             <span><b>写っている人に「SNSに出してOK」と確認しました</b><br><small>人が写っていない写真もチェックしてください。顧客名・画面の文字はAIと確認担当も見ます</small></span>
@@ -124,12 +131,36 @@
         <p class="hint">名前・数字・ちょっとした出来事が1つ入ると、投稿の文がぐっと具体的になります。</p>
       </section>
 
+      <!-- 4. 出し先 -->
+      <section class="card" aria-labelledby="h4">
+        <div class="sec-h"><span class="num">4</span><h2 id="h4">どこに出す？</h2><em>いくつでも</em></div>
+        <div class="dests" role="group" aria-labelledby="h4">
+          <label class="dest"><input type="checkbox" id="toFeed" checked><span class="dest-in"><svg><use href="#i-grid"/></svg><b>フィード</b><small id="feedSub">Instagram に残る投稿</small></span></label>
+          <label class="dest"><input type="checkbox" id="toStory" checked><span class="dest-in"><svg><use href="#i-story"/></svg><b>ストーリーズ</b><small>24時間で消える。気軽に</small></span></label>
+          <label class="dest"><input type="checkbox" id="toReel"><span class="dest-in"><svg><use href="#i-reel"/></svg><b>リール</b><small id="reelSub">写真から動画を自動で作る</small></span></label>
+          <label class="dest"><input type="checkbox" id="toThreads" checked><span class="dest-in"><svg><use href="#i-thread"/></svg><b>Threads</b><small>話しかけるような短文</small></span></label>
+        </div>
+      </section>
+
+      <!-- 5. いつ -->
+      <section class="card" aria-labelledby="h5">
+        <div class="sec-h"><span class="num">5</span><h2 id="h5">いつ出す？</h2><em>あとから直せます</em></div>
+        <div class="whens" role="radiogroup" aria-labelledby="h5">
+          <label class="when"><input type="radio" name="when" value="auto" checked><span class="when-in"><b>おまかせ</b><small id="suggestTxt">おすすめの時間に予約</small></span><span class="rec">おすすめ</span></label>
+          <label class="when"><input type="radio" name="when" value="asap"><span class="when-in"><b>なるべく早く</b><small>確認がすんだら、次の空いている時間に</small></span></label>
+          <label class="when"><input type="radio" name="when" value="pick"><span class="when-in"><b>日時を決める</b><small id="pickTxt">イベントの日など</small></span></label>
+        </div>
+        <div class="when-pick" id="whenPick" hidden>
+          <label class="label" for="whenAt">出したい日時</label>
+          <input type="datetime-local" id="whenAt" step="900">
+          <div class="chips quick" id="quickDays"></div>
+        </div>
+      </section>
+
       <!-- そのほか -->
       <details class="card more" id="more">
-        <summary><span>そのほか<small class="muted">　急ぎ・ストーリーズだけ など</small></span><svg><use href="#i-chev"/></svg></summary>
+        <summary><span>そのほか<small class="muted">　テーマを決める</small></span><svg><use href="#i-chev"/></svg></summary>
         <div class="stack">
-          <label class="switch"><span><b>急ぎ</b><small>イベントの告知など、早めに出したいとき</small></span><input type="checkbox" id="urgent"></label>
-          <label class="switch"><span><b>ストーリーズだけ</b><small>気軽な1枚。24時間で消えるストーリーズにだけ出します</small></span><input type="checkbox" id="storyOnly"></label>
           <div><span class="label">テーマ<em>選ばなくてもAIが決めます</em></span><div class="chips" id="pillarChips"></div></div>
         </div>
       </details>
@@ -177,6 +208,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="wrap">JavaScript をオンにしてください。</p></noscript>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
