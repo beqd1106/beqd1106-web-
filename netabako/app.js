@@ -325,7 +325,8 @@ async function loadMine() {
     const cls = { '公開': 'b-ok', '掲載予定': 'b-ink', '確認待ち': 'b-warn', '下書き中': 'b-muted', '今回は見送り': 'b-muted', '確認中': 'b-bad' };
     $('mineList').innerHTML = d.list.map((x) => {
       const plan = [x.igAt ? 'Instagram ' + x.igAt : '', x.stAt ? 'ストーリーズ ' + x.stAt : '', x.thAt ? 'Threads ' + x.thAt : ''].filter(Boolean).join('　');
-      const links = [x.igUrl ? `<a href="${esc(x.igUrl)}" target="_blank" rel="noopener noreferrer">Instagramで見る</a>` : '', x.thUrl ? `<a href="${esc(x.thUrl)}" target="_blank" rel="noopener noreferrer">Threadsで見る</a>` : '', x.stDone ? '<span class="muted">ストーリーズに出ました</span>' : ''].filter(Boolean).join('');
+      const ok = (u) => /^https:\/\/(www\.)?(instagram\.com|threads\.net|threads\.com)\//.test(String(u || ''));
+      const links = [ok(x.igUrl) ? `<a href="${esc(x.igUrl)}" target="_blank" rel="noopener noreferrer">Instagramで見る</a>` : '', ok(x.thUrl) ? `<a href="${esc(x.thUrl)}" target="_blank" rel="noopener noreferrer">Threadsで見る</a>` : '', x.stDone ? '<span class="muted">ストーリーズに出ました</span>' : ''].filter(Boolean).join('');
       const stats = [x.igStat ? 'IG ' + x.igStat : '', x.thStat ? 'Threads ' + x.thStat : ''].filter(Boolean).join(' / ');
       return `<div class="mi"><div class="mi-top"><span class="mi-what">${esc(x.what || '（写真）')}</span><span class="badge ${cls[x.state] || 'b-muted'}">${esc(x.state)}</span></div>
         <div class="mi-sub"><span>${esc(x.received)} に送信</span>${x.photo ? '<span>写真あり</span>' : '<span>写真なし</span>'}${plan ? `<span>予定 ${esc(plan)}</span>` : ''}</div>
