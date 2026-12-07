@@ -134,13 +134,24 @@ input:focus,textarea:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0
 .sec-h em{font-style:normal;font-size:12px;color:var(--muted);margin-left:auto}
 .num{width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font:700 13px/24px "Noto Sans JP",sans-serif;text-align:center;flex:none;align-self:center}
 
-.pick{display:grid;grid-template-columns:1.25fr 1fr;gap:10px}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pick .primary{grid-column:1/-1}
 .pick-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:120px;border-radius:var(--r);border:1.5px dashed #C9C3B6;background:#FCFBF8;cursor:pointer;font-weight:700;font-size:14px;transition:background var(--t),border-color var(--t),transform var(--t)}
 .pick-btn svg{width:30px;height:30px}
 .pick-btn:hover{border-color:var(--ink)}
 .pick-btn:active{transform:scale(.98)}
 .pick-btn.primary{background:var(--ink);color:#fff;border:1.5px solid var(--ink);box-shadow:0 2px 0 #0B1F30,0 6px 16px rgba(20,50,74,.2)}
 .pick-btn.busy{pointer-events:none;opacity:.7}
+.vid{position:relative;display:grid;grid-template-columns:88px 1fr;gap:12px;align-items:center;padding:10px 48px 10px 10px;margin-bottom:10px;border:1.5px solid var(--line);border-radius:var(--r);background:#FCFBF8}
+.vid img{width:88px;height:110px;object-fit:cover;border-radius:10px;background:#1b1b1b;display:block}
+.vid-play{position:absolute;left:10px;top:10px;width:88px;height:110px;display:grid;place-items:center;color:#fff;pointer-events:none}
+.vid-play svg{width:30px;height:30px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.5))}
+.vid-txt b{display:block;font-size:14px}
+.vid-txt small{display:block;font-size:12px;color:var(--muted);line-height:1.5;margin-top:2px}
+.vid .del{position:absolute;right:8px;top:8px;width:32px;height:32px;border:0;border-radius:50%;background:#fff;color:var(--ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.vid .del svg{width:16px;height:16px}
+.vid-add{margin-top:6px;display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.vid-add svg{width:18px;height:18px}
 .pick-btn small{font-weight:500;font-size:12px;opacity:.8;margin-top:-4px}
 /* 選んだ写真：横に並べる。左が1枚目（表紙） */
 .thumbs{list-style:none;margin:0;padding:2px 2px 6px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}

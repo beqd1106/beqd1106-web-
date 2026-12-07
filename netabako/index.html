@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=2">
+<link rel="stylesheet" href="app.css?v=3">
 </head>
 <body>
 <svg width="0" height="0" class="defs" aria-hidden="true">
@@ -90,7 +90,7 @@
     <form id="form" class="stack-lg" novalidate>
       <!-- 1. 写真 -->
       <section class="card" aria-labelledby="h1">
-        <div class="sec-h"><span class="num">1</span><h2 id="h1">写真</h2><em>10枚まで・なくても送れます</em></div>
+        <div class="sec-h"><span class="num">1</span><h2 id="h1">写真</h2><em>写真10枚・動画1本まで</em></div>
         <div id="pick" class="pick">
           <label class="pick-btn primary">
             <input type="file" accept="image/*" multiple id="fileLib" class="sr">
@@ -100,9 +100,20 @@
             <input type="file" accept="image/*" capture="environment" id="fileCam" class="sr">
             <svg><use href="#i-camera"/></svg><span>カメラで撮る</span>
           </label>
+          <label class="pick-btn">
+            <input type="file" accept="video/mp4,video/quicktime,video/*" id="fileVid" class="sr">
+            <svg><use href="#i-reel"/></svg><span>動画を選ぶ</span>
+          </label>
         </div>
         <div id="preview" class="preview" hidden>
+          <div class="vid" id="vidBox" hidden>
+            <img id="vidThumb" alt="選んだ動画の1コマ">
+            <span class="vid-play" aria-hidden="true"><svg><use href="#i-reel"/></svg></span>
+            <div class="vid-txt"><b id="vidInfo">動画</b><small>リール用に、動きのある所を拾って15〜30秒に自動で編集します</small></div>
+            <button type="button" class="del" id="vidDel" aria-label="動画を外す"><svg><use href="#i-x"/></svg></button>
+          </div>
           <ol class="thumbs" id="thumbs" aria-label="選んだ写真（左が1枚目）"></ol>
+          <label class="btn btn-ghost btn-sm vid-add" id="vidAdd"><input type="file" accept="video/mp4,video/quicktime,video/*" id="fileVid2" class="sr"><svg><use href="#i-reel"/></svg>動画も足す</label>
           <p class="preview-bar"><span id="previewInfo"></span></p>
           <label class="check" id="faceBox">
             <input type="checkbox" id="faceChecked">
@@ -208,6 +219,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="wrap">JavaScript をオンにしてください。</p></noscript>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
