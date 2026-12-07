@@ -8,8 +8,8 @@ const LS = { key: 'netabako.t', draft: 'netabako.draft', install: 'netabako.inst
 const $ = (id) => document.getElementById(id);
 const MAX_PHOTOS = 10;
 // photos: [{file, thumb(objectURL)}]。送るときに1枚ずつ整えて送る（一度に全部読み込むと iPhone で落ちやすい）
-const VIDEO_MAX = 300 * 1024 * 1024, VIDEO_MAX_SEC = 180, VIDEO_CHUNK = 3 * 1024 * 1024;
-const state = { t: '', data: null, photos: [], uploaded: {}, video: null, uploadedV: {}, kw: [], angles: [], pillar: '', sid: '', mineLoaded: false };
+const MAX_VIDEOS = 5, VIDEO_MAX = 300 * 1024 * 1024, VIDEO_MAX_SEC = 180, VIDEO_CHUNK = 3 * 1024 * 1024;
+const state = { t: '', data: null, photos: [], uploaded: {}, videos: [], uploadedV: {}, kw: [], angles: [], pillar: '', sid: '', mineLoaded: false };
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -269,13 +269,20 @@ function photosChanged() {
   renderPhotos(); renderDests(); updatePlaceholder(); updateNeed();
 }
 function renderPhotos() {
-  const n = state.photos.length, v = state.video;
-  $('pick').hidden = n > 0 || !!v; $('preview').hidden = n === 0 && !v;
-  $('vidBox').hidden = !v; $('vidAdd').hidden = !!v || n === 0;
-  if (v) {
-    $('vidThumb').src = v.thumb || '';
-    $('vidInfo').textContent = '動画 ' + (v.dur ? Math.floor(v.dur / 60) + ':' + String(Math.floor(v.dur % 60)).padStart(2, '0') + '・' : '') + (v.file.size / 1048576).toFixed(0) + 'MB';
-  }
+  const n = state.photos.length, vs = state.videos, v = vs.length > 0;
+  $('pick').hidden = n > 0 || v; $('preview').hidden = n === 0 && !v;
+  $('vidAdd').hidden = (n === 0 && !v) || vs.length >= MAX_VIDEOS;
+  $('vidAdd').querySelector('span').textContent = v ? '動画を足す（あと' + (MAX_VIDEOS - vs.length) + '本）' : '動画も足す';
+  const len = (d) => Math.floor(d / 60) + ':' + String(Math.floor(d % 60)).padStart(2, '0');
+  $('vids').innerHTML = vs.map((x, i) => `<li class="vid">
+      ${x.thumb ? `<img src="${x.thumb}" alt="${i + 1}本目の1コマ">` : '<img alt="">'}
+      <span class="vid-play" aria-hidden="true"><svg><use href="#i-reel"/></svg></span>
+      <div class="vid-txt"><b>${vs.length > 1 ? (i + 1) + '本目・' : '動画・'}${x.dur ? len(x.dur) + '・' : ''}${(x.file.size / 1048576).toFixed(0)}MB</b></div>
+      <button type="button" class="del" data-vdel="${i}" aria-label="${i + 1}本目を外す"><svg><use href="#i-x"/></svg></button>
+      ${vs.length > 1 ? `<span class="mv"><button type="button" data-vmv="-1" data-i="${i}" aria-label="前へ" ${i === 0 ? 'disabled' : ''}><svg><use href="#i-left"/></svg></button><button type="button" data-vmv="1" data-i="${i}" aria-label="後ろへ" ${i === vs.length - 1 ? 'disabled' : ''}><svg><use href="#i-right"/></svg></button></span>` : ''}
+    </li>`).join('');
+  $('vidNote').hidden = !v;
+  $('vidNote').textContent = vs.length > 1 ? '上から順につないで、それぞれの見どころを拾い、1本のリール（15〜30秒）にします' : 'リール用に、動きのある所を拾って15〜30秒に自動で編集します';
   if (!n) { $('thumbs').innerHTML = ''; $('previewInfo').textContent = v ? '表紙の1コマは自動で選びます' : ''; return; }
   $('thumbs').innerHTML = state.photos.map((p, i) => `<li class="th">
       <img src="${p.thumb}" alt="${i + 1}枚目">
@@ -285,7 +292,7 @@ function renderPhotos() {
     </li>`).join('') + (n < MAX_PHOTOS ? `<li><label class="th-add"><input type="file" accept="image/*" multiple class="sr" id="fileMore"><svg><use href="#i-plus"/></svg>追加</label></li>` : '');
   const more = $('fileMore');
   if (more) more.addEventListener('change', (e) => { addFiles(e.target.files, null); e.target.value = ''; });
-  $('previewInfo').textContent = v ? n + '枚の写真と動画1本。写真はフィード、動画はリールに使います' : n === 1 ? '1枚。もう少し足すと、スワイプで見る投稿（カルーセル）になります' : n + '枚。1枚目が表紙です。矢印で並べ替えできます';
+  $('previewInfo').textContent = v ? n + '枚の写真と動画' + vs.length + '本。写真はフィード、動画はリールに使います' : n === 1 ? '1枚。もう少し足すと、スワイプで見る投稿（カルーセル）になります' : n + '枚。1枚目が表紙です。矢印で並べ替えできます';
 }
 $('thumbs').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -331,42 +338,61 @@ function readVideo(file) {
     v.load();
   });
 }
-async function addVideo(file, label) {
+const videoBytes = () => state.videos.reduce((a, x) => a + x.file.size, 0);
+async function addVideos(files, label) {
   $('err').hidden = true;
-  if (!file) return;
-  // iPhone の動画は video/quicktime（.MOV）。種類が空で来る端末もあるので拡張子でも見る
-  if (!/^video\//.test(file.type || '') && !/\.(mov|mp4|m4v|hevc)$/i.test(file.name || '')) return toast('動画を選んでください');
-  if (file.size > VIDEO_MAX) return toast('動画は300MBまでです。写真アプリの「編集」で短く切ってから選んでください（4Kなら1分くらいまで）');
+  const list = Array.from(files || []);
+  if (!list.length) return;
   const span = label && label.querySelector('span'); const txt = span ? span.textContent : '';
-  if (span) span.textContent = '読み込み中…';
   try {
-    const info = await readVideo(file);
-    if (info.dur != null && info.dur < 3) return toast('動画は3秒以上にしてください（Live Photos は短すぎて使えません）');
-    if (info.dur != null && info.dur > VIDEO_MAX_SEC) return toast('動画は3分までです。アプリで短く切ってから選んでください');
-    clearVideo(false);
-    const thumb = info.thumb ? URL.createObjectURL(info.thumb) : '';
-    state.video = { file, dur: info.dur, thumb };
-    // 写真がなければ、動画の1コマを表紙の写真にする（フィード・ストーリーズ・Threads 用）
-    if (!state.photos.length && info.thumb) {
-      const f = new File([info.thumb], 'cover.jpg', { type: 'image/jpeg' });
-      state.photos.push({ file: f, thumb: URL.createObjectURL(info.thumb), fromVideo: true });
+    for (let i = 0; i < list.length; i++) {
+      const file = list[i];
+      if (state.videos.length >= MAX_VIDEOS) { toast('動画は' + MAX_VIDEOS + '本までです'); break; }
+      // iPhone の動画は video/quicktime（.MOV）。種類が空で来る端末もあるので拡張子でも見る
+      if (!/^video\//.test(file.type || '') && !/\.(mov|mp4|m4v|hevc)$/i.test(file.name || '')) { toast('動画ではないものは外しました'); continue; }
+      if (videoBytes() + file.size > VIDEO_MAX) { toast('動画は全部で300MBまでです。写真アプリの「編集」で短く切ってから選んでください'); break; }
+      if (span) span.textContent = '読み込み中 ' + (i + 1) + '/' + list.length;
+      const info = await readVideo(file);
+      if (info.dur != null && info.dur < 3) { toast('3秒より短い動画は外しました（Live Photos など）'); continue; }
+      if (info.dur != null && info.dur > VIDEO_MAX_SEC) { toast('3分より長い動画は外しました。アプリで短く切ってから選んでください'); continue; }
+      state.videos.push({ file, dur: info.dur, thumb: info.thumb ? URL.createObjectURL(info.thumb) : '', thumbBlob: info.thumb });
     }
-    state.uploadedV = {};
-    $('toReel').checked = true;
-    photosChanged();
   } catch (e) { toast(e.message || 'この動画は読めませんでした'); }
   finally { if (span) span.textContent = txt; }
+  if (state.videos.length) $('toReel').checked = true;
+  videosChanged();
+}
+/** 動画が変わったら：送り直し、表紙（写真がないとき）は1本目の1コマに付け替える */
+function videosChanged() {
+  state.uploadedV = {};
+  state.photos.filter((p) => p.fromVideo).forEach((p) => URL.revokeObjectURL(p.thumb));
+  state.photos = state.photos.filter((p) => !p.fromVideo);
+  const first = state.videos[0];
+  if (!state.photos.length && first && first.thumbBlob) {
+    state.photos.push({ file: new File([first.thumbBlob], 'cover.jpg', { type: 'image/jpeg' }), thumb: URL.createObjectURL(first.thumbBlob), fromVideo: true });
+  }
+  photosChanged();
 }
 function clearVideo(render) {
-  if (state.video && state.video.thumb) URL.revokeObjectURL(state.video.thumb);
-  state.video = null; state.uploadedV = {};
-  const keep = state.photos.filter((p) => !p.fromVideo);
+  state.videos.forEach((x) => { if (x.thumb) URL.revokeObjectURL(x.thumb); });
+  state.videos = []; state.uploadedV = {};
   state.photos.filter((p) => p.fromVideo).forEach((p) => URL.revokeObjectURL(p.thumb));
-  state.photos = keep;
+  state.photos = state.photos.filter((p) => !p.fromVideo);
   if (render) photosChanged();
 }
-['fileVid', 'fileVid2'].forEach((id) => $(id).addEventListener('change', (e) => { addVideo(e.target.files[0], e.target.closest('label')); e.target.value = ''; }));
-$('vidDel').addEventListener('click', () => clearVideo(true));
+['fileVid', 'fileVid2'].forEach((id) => $(id).addEventListener('change', (e) => { addVideos(e.target.files, e.target.closest('label')); e.target.value = ''; }));
+$('vids').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.vdel != null) {
+    const [gone] = state.videos.splice(Number(b.dataset.vdel), 1);
+    if (gone && gone.thumb) URL.revokeObjectURL(gone.thumb);
+  } else if (b.dataset.vmv) {
+    const i = Number(b.dataset.i), j = i + Number(b.dataset.vmv);
+    if (j < 0 || j >= state.videos.length) return;
+    [state.videos[i], state.videos[j]] = [state.videos[j], state.videos[i]];
+  } else return;
+  videosChanged();
+});
 function blobToBase64(blob) {
   return new Promise((ok, ng) => {
     const r = new FileReader();
@@ -379,10 +405,10 @@ function blobToBase64(blob) {
 /* ---------------- 出し先・いつ ---------------- */
 function dests() { return { feed: $('toFeed').checked, story: $('toStory').checked, reel: $('toReel').checked, threads: $('toThreads').checked }; }
 function renderDests() {
-  const has = state.photos.length > 0 || !!state.video;
+  const has = state.photos.length > 0 || state.videos.length > 0;
   $('toReel').disabled = !has;
   if (!has) $('toReel').checked = false;
-  $('reelSub').textContent = state.video ? '動画を15〜30秒に自動で編集' : has ? '写真から動画を自動で作る' : '写真か動画があるときに選べます';
+  $('reelSub').textContent = state.videos.length ? '動画を15〜30秒に自動で編集' : has ? '写真から動画を自動で作る' : '写真か動画があるときに選べます';
   $('feedSub').textContent = has ? (state.photos.length > 1 ? state.photos.length + '枚をスワイプで見せる' : 'Instagram に残る投稿') : '文字のカードを作って出す';
   renderSuggest();
 }
@@ -429,7 +455,7 @@ $('whenAt').min = localInput(new Date(Date.now() + 3600000));
 /* ---------------- 送れるかどうかを常に見せる ---------------- */
 function missing() {
   const memo = $('memo').value.trim();
-  const has = state.photos.length > 0 || !!state.video;
+  const has = state.photos.length > 0 || state.videos.length > 0;
   const hasWords = state.kw.length || state.angles.length || memo.length >= 2;
   if (!hasWords) return 'キーワードか「何がよかった？」を1つ選ぶ';
   if (!has && !state.kw.length && memo.length < 2) return '写真がないときは、キーワードかひとことを入れる';
@@ -449,7 +475,7 @@ function summary() {
   const n = state.photos.length;
   const when = whenMode() === 'asap' ? 'なるべく早く' : whenMode() === 'pick' && $('whenAt').value ? fmtWhen(new Date($('whenAt').value)) : 'おまかせ';
   const photoN = state.photos.filter((p) => !p.fromVideo).length;
-  const media = [photoN ? '写真' + photoN + '枚' : '', state.video ? '動画1本' : ''].filter(Boolean).join('・') || '写真なし';
+  const media = [photoN ? '写真' + photoN + '枚' : '', state.videos.length ? '動画' + state.videos.length + '本' : ''].filter(Boolean).join('・') || '写真なし';
   return media + '／' + (where || '出し先なし') + '／' + when;
 }
 function updateNeed() {
@@ -489,16 +515,17 @@ $('form').addEventListener('submit', async (e) => {
       state.uploaded[i] = true;
     }
     // 動画は3MBずつ（途中で切れても、届いた分は送り直さない）
-    let videoParts = 0;
-    if (state.video) {
-      const f = state.video.file;
-      videoParts = Math.ceil(f.size / VIDEO_CHUNK);
-      for (let p = 0; p < videoParts; p++) {
-        if (state.uploadedV[p]) continue;
-        say('動画を送っています ' + Math.round((p / videoParts) * 100) + '%');
+    const videoParts = state.videos.map((x) => Math.ceil(x.file.size / VIDEO_CHUNK));
+    const allParts = videoParts.reduce((a, b) => a + b, 0);
+    let sent = 0;
+    for (let k = 0; k < state.videos.length; k++) {
+      const f = state.videos[k].file;
+      for (let p = 0; p < videoParts[k]; p++, sent++) {
+        if (state.uploadedV[k + '_' + p]) continue;
+        say('動画を送っています ' + Math.round((sent / allParts) * 100) + '%');
         const chunk = await blobToBase64(f.slice(p * VIDEO_CHUNK, Math.min(f.size, (p + 1) * VIDEO_CHUNK)));
-        await api('uploadVideo', { submissionId: state.sid, part: p, total: videoParts, chunk });
-        state.uploadedV[p] = true;
+        await api('uploadVideo', { submissionId: state.sid, video: k, part: p, total: videoParts[k], chunk });
+        state.uploadedV[k + '_' + p] = true;
       }
     }
     say('送っています…');
