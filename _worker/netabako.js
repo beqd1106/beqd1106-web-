@@ -96,10 +96,10 @@ async function proxy(request, env, url) {
   }
   if (out.when != null && (typeof out.when !== 'string' || out.when.length > 40)) return json({ ok: false, error: '日時の形が違います' }, 400);
   if (body.action === 'uploadVideo' && (typeof out.chunk !== 'string' || !/^[A-Za-z0-9+/=]+$/.test(out.chunk)
-      || !Number.isInteger(out.part) || !Number.isInteger(out.total) || out.total < 1 || out.total > 50 || out.part < 0 || out.part >= out.total)) {
+      || !Number.isInteger(out.part) || !Number.isInteger(out.total) || out.total < 1 || out.total > 100 || out.part < 0 || out.part >= out.total)) {
     return json({ ok: false, error: '動画の送り方が違います' }, 400);
   }
-  if (out.videoParts != null && !(Number.isInteger(out.videoParts) && out.videoParts >= 0 && out.videoParts <= 50)) return json({ ok: false, error: '動画の大きさが違います' }, 400);
+  if (out.videoParts != null && !(Number.isInteger(out.videoParts) && out.videoParts >= 0 && out.videoParts <= 100)) return json({ ok: false, error: '動画の大きさが違います' }, 400);
   if (out.imageCount != null && !(Number.isInteger(out.imageCount) && out.imageCount >= 0 && out.imageCount <= 10)) return json({ ok: false, error: '写真の枚数が違います' }, 400);
 
   let res;

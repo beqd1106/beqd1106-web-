@@ -8,7 +8,7 @@ const LS = { key: 'netabako.t', draft: 'netabako.draft', install: 'netabako.inst
 const $ = (id) => document.getElementById(id);
 const MAX_PHOTOS = 10;
 // photos: [{file, thumb(objectURL)}]。送るときに1枚ずつ整えて送る（一度に全部読み込むと iPhone で落ちやすい）
-const VIDEO_MAX = 150 * 1024 * 1024, VIDEO_MAX_SEC = 180, VIDEO_CHUNK = 3 * 1024 * 1024;
+const VIDEO_MAX = 300 * 1024 * 1024, VIDEO_MAX_SEC = 180, VIDEO_CHUNK = 3 * 1024 * 1024;
 const state = { t: '', data: null, photos: [], uploaded: {}, video: null, uploadedV: {}, kw: [], angles: [], pillar: '', sid: '', mineLoaded: false };
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -274,7 +274,7 @@ function renderPhotos() {
   $('vidBox').hidden = !v; $('vidAdd').hidden = !!v || n === 0;
   if (v) {
     $('vidThumb').src = v.thumb || '';
-    $('vidInfo').textContent = '動画 ' + Math.floor(v.dur / 60) + ':' + String(Math.round(v.dur % 60)).padStart(2, '0') + '・' + (v.file.size / 1048576).toFixed(0) + 'MB';
+    $('vidInfo').textContent = '動画 ' + (v.dur ? Math.floor(v.dur / 60) + ':' + String(Math.floor(v.dur % 60)).padStart(2, '0') + '・' : '') + (v.file.size / 1048576).toFixed(0) + 'MB';
   }
   if (!n) { $('thumbs').innerHTML = ''; $('previewInfo').textContent = v ? '表紙の1コマは自動で選びます' : ''; return; }
   $('thumbs').innerHTML = state.photos.map((p, i) => `<li class="th">
@@ -314,11 +314,11 @@ function readVideo(file) {
       if (done) return; done = true; clearTimeout(timer);
       const dur = v.duration;
       URL.revokeObjectURL(url);
-      if (!isFinite(dur) || dur <= 0) return ng(new Error('この動画は読めませんでした。別の動画を選んでください'));
-      ok({ dur, thumb });
+      // この端末で再生できない形式（HEVC など）でも送れる。長さの確認と表紙は PC がやる
+      ok({ dur: isFinite(dur) && dur > 0 ? dur : null, thumb });
     };
     const timer = setTimeout(() => finish(null), 8000); // 1コマが取れない端末でも進める（表紙は PC が取る）
-    v.addEventListener('error', () => { if (!done) { done = true; clearTimeout(timer); URL.revokeObjectURL(url); ng(new Error('この動画は読めませんでした。MP4 か MOV を選んでください')); } });
+    v.addEventListener('error', () => finish(null));
     v.addEventListener('loadedmetadata', () => { try { v.currentTime = Math.min(1, v.duration / 2); } catch (e) { finish(null); } });
     v.addEventListener('seeked', () => {
       try {
@@ -334,14 +334,15 @@ function readVideo(file) {
 async function addVideo(file, label) {
   $('err').hidden = true;
   if (!file) return;
-  if (!/^video\//.test(file.type || 'video/')) return toast('動画を選んでください');
-  if (file.size > VIDEO_MAX) return toast('動画は150MBまでです。アプリで短く切ってから選んでください');
+  // iPhone の動画は video/quicktime（.MOV）。種類が空で来る端末もあるので拡張子でも見る
+  if (!/^video\//.test(file.type || '') && !/\.(mov|mp4|m4v|hevc)$/i.test(file.name || '')) return toast('動画を選んでください');
+  if (file.size > VIDEO_MAX) return toast('動画は300MBまでです。写真アプリの「編集」で短く切ってから選んでください（4Kなら1分くらいまで）');
   const span = label && label.querySelector('span'); const txt = span ? span.textContent : '';
   if (span) span.textContent = '読み込み中…';
   try {
     const info = await readVideo(file);
-    if (info.dur < 3) return toast('動画は3秒以上にしてください');
-    if (info.dur > VIDEO_MAX_SEC) return toast('動画は3分までです。アプリで短く切ってから選んでください');
+    if (info.dur != null && info.dur < 3) return toast('動画は3秒以上にしてください（Live Photos は短すぎて使えません）');
+    if (info.dur != null && info.dur > VIDEO_MAX_SEC) return toast('動画は3分までです。アプリで短く切ってから選んでください');
     clearVideo(false);
     const thumb = info.thumb ? URL.createObjectURL(info.thumb) : '';
     state.video = { file, dur: info.dur, thumb };

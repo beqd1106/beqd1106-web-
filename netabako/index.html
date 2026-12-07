@@ -90,7 +90,7 @@
     <form id="form" class="stack-lg" novalidate>
       <!-- 1. 写真 -->
       <section class="card" aria-labelledby="h1">
-        <div class="sec-h"><span class="num">1</span><h2 id="h1">写真</h2><em>写真10枚・動画1本まで</em></div>
+        <div class="sec-h"><span class="num">1</span><h2 id="h1">写真</h2><em>写真10枚・動画1本（300MB）まで</em></div>
         <div id="pick" class="pick">
           <label class="pick-btn primary">
             <input type="file" accept="image/*" multiple id="fileLib" class="sr">
@@ -101,7 +101,7 @@
             <svg><use href="#i-camera"/></svg><span>カメラで撮る</span>
           </label>
           <label class="pick-btn">
-            <input type="file" accept="video/mp4,video/quicktime,video/*" id="fileVid" class="sr">
+            <input type="file" accept="video/*,.mov,.mp4,.m4v" id="fileVid" class="sr">
             <svg><use href="#i-reel"/></svg><span>動画を選ぶ</span>
           </label>
         </div>
@@ -113,7 +113,7 @@
             <button type="button" class="del" id="vidDel" aria-label="動画を外す"><svg><use href="#i-x"/></svg></button>
           </div>
           <ol class="thumbs" id="thumbs" aria-label="選んだ写真（左が1枚目）"></ol>
-          <label class="btn btn-ghost btn-sm vid-add" id="vidAdd"><input type="file" accept="video/mp4,video/quicktime,video/*" id="fileVid2" class="sr"><svg><use href="#i-reel"/></svg>動画も足す</label>
+          <label class="btn btn-ghost btn-sm vid-add" id="vidAdd"><input type="file" accept="video/*,.mov,.mp4,.m4v" id="fileVid2" class="sr"><svg><use href="#i-reel"/></svg>動画も足す</label>
           <p class="preview-bar"><span id="previewInfo"></span></p>
           <label class="check" id="faceBox">
             <input type="checkbox" id="faceChecked">
@@ -219,6 +219,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="wrap">JavaScript をオンにしてください。</p></noscript>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
