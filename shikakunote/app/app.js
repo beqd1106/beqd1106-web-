@@ -309,7 +309,7 @@ async function viewHome() {
   const inSess = !!(st.sess && st.sess.ids?.length && st.sess.i < st.sess.ids.length);
   let na;
   if (st.sess && st.sess.ids?.length && st.sess.i < st.sess.ids.length) na = { eyebrow: "つづきから", title: `${st.sess.title}の続き`, sub: `残り${st.sess.ids.length - st.sess.i}問・約${Math.max(1, Math.round((st.sess.ids.length - st.sess.i) * 0.6))}分`, href: "#/quiz/resume", go: "続きを解く" };
-  else if (nextLesson) na = { eyebrow: `次のレッスン（${readN + 1}/${lessonN}本目）`, title: nextLesson.title, sub: `約${nextLesson.estimatedMinutes || 5}分で読める解説 → 確認問題`, href: `#/lesson/${nextLesson.id}`, go: "レッスンを読む" };
+  else if (nextLesson) na = { eyebrow: `次のレッスン（${readN + 1}/${lessonN}本目）`, title: nextLesson.title, sub: `約${nextLesson.estimatedMinutes || 5}分で読める解説 → 5問で確かめる`, href: `#/lesson/${nextLesson.id}`, go: "レッスンを読む" };
   else if (due > 0) na = { eyebrow: "今日の復習", title: `復習${Math.min(due, SET_SIZE)}問`, sub: `前に間違えた問題・自信がなかった問題です（約${Math.min(due, SET_SIZE) * 0.6 | 0 || 1}分）`, href: "#/quiz/review", go: `復習${Math.min(due, SET_SIZE)}問を始める` };
   else na = { eyebrow: "今日の1区切り", title: `ミックス${SET_SIZE}問`, sub: "まだ解いていない問題を中心に。約3分", href: "#/quiz/mix", go: `${SET_SIZE}問を始める` };
   const tc = todayCount(), goal = S.set.goal, p = Math.min(100, Math.round((tc / goal) * 100));
@@ -623,12 +623,87 @@ function viewRecord() {
       <b style="color:var(--navy)">${calSel.replace(/^(\d+)-0?(\d+)-0?(\d+)$/, "$2月$3日")}の学習</b>
       ${Object.keys(sd).length ? `<div style="margin-top:6px">${Object.entries(sd).map(([k, v]) => `<div class="setting"><span>${k === "_l" ? "レッスン" : esc(examInfo(k)?.examShortName || k)}</span><b class="num">${v}${k === "_l" ? "本" : "問"}</b></div>`).join("")}</div>` : `<p class="cap" style="margin:6px 0 0">この日の記録はありません。</p>`}
     </section>
-    <div class="row" style="margin-top:16px;gap:8px;flex-wrap:wrap"><button class="btn btn-secondary btn-sm" id="exp">${I.dl}記録を書き出す</button><a class="btn btn-ghost btn-sm" href="#/settings">${I.gear}設定</a></div>`);
+    <section class="card" style="margin-top:12px">
+      <b style="color:var(--navy)">カレンダーを書き出す</b>
+      <p class="cap" style="margin:4px 0 10px">画像は表示中の月のカレンダー、CSVはこれまでの全期間の日別記録です（Excelで開けます）。</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" id="expImg">${I.dl}画像（${m + 1}月）</button><button class="btn btn-secondary btn-sm" id="expCsv">${I.dl}CSV（全期間）</button></div>
+    </section>
+    <div class="row" style="margin-top:16px;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" id="exp">${I.dl}バックアップ（引っ越し用）</button><a class="btn btn-ghost btn-sm" href="#/settings">${I.gear}設定</a></div>`);
   $("#main").querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => { calScope = b.dataset.s; viewRecord(); }));
   $("#main").querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => { calSel = b.dataset.d; viewRecord(); }));
   $("#pm").addEventListener("click", () => { calMonth = new Date(y, m - 1, 1); viewRecord(); });
   $("#nm").addEventListener("click", () => { calMonth = new Date(y, m + 1, 1); viewRecord(); });
   $("#exp").addEventListener("click", exportData);
+  $("#expCsv").addEventListener("click", () => exportCalendarCsv(calScope));
+  $("#expImg").addEventListener("click", () => exportCalendarImage(y, m, calScope, count));
+}
+
+/* ---------- カレンダーの書き出し（画像・CSV） ---------- */
+function saveFile(blob, name) {
+  const file = new File([blob], name, { type: blob.type });
+  // スマホは共有メニュー（写真・ファイルへの保存）、PCはダウンロード
+  if (navigator.canShare && matchMedia("(pointer:coarse)").matches && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: name }).catch(() => {});
+    return;
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast(`${name} を書き出しました`);
+}
+function exportCalendarCsv(scope) {
+  const days = Object.keys(S.days).filter((k) => { const d = S.days[k] || {}; return scope === "all" ? Object.keys(d).length : d[S.exam]; }).sort();
+  if (!days.length) return toast("まだ学習記録がありません。問題を解くと記録されます。");
+  const keys = scope === "all" ? [...new Set(days.flatMap((k) => Object.keys(S.days[k]).filter((x) => x !== "_l")))] : [S.exam];
+  const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const head = ["日付", "曜日", "解いた問題（合計）", ...(scope === "all" ? keys.map((k) => `${examInfo(k)?.examShortName || k}（問）`) : []), "読んだレッスン（本）"];
+  const rows = days.map((k) => {
+    const d = S.days[k], [yy, mm, dd] = k.split("-").map(Number);
+    const total = keys.reduce((a, x) => a + (d[x] || 0), 0);
+    return [k.replace(/-/g, "/"), "日月火水木金土"[new Date(yy, mm - 1, dd).getDay()], total, ...(scope === "all" ? keys.map((x) => d[x] || 0) : []), scope === "all" ? d._l || 0 : ""];
+  });
+  const csv = "\ufeff" + [head, ...rows].map((r) => r.map(q).join(",")).join("\r\n") + "\r\n";
+  const label = scope === "all" ? "全資格" : examInfo().examShortName;
+  saveFile(new Blob([csv], { type: "text/csv" }), `資格note_学習記録_${label}_${dayKey().replace(/-/g, "")}.csv`);
+}
+async function exportCalendarImage(y, m, scope, count) {
+  const W = 1080, H = 1350, P = 72, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"), F = '"Noto Sans JP","Hiragino Sans",system-ui,sans-serif';
+  try { await document.fonts.ready; } catch {}
+  const C = { bg: "#F7F3EA", card: "#FFFFFF", ink: "#29303A", sub: "#7d7566", line: "#EBE3D4", navy: "#1B2A4A", orange: "#F39220" };
+  const rr = (x, yy, w, h, r) => { g.beginPath(); g.roundRect(x, yy, w, h, r); };
+  g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+  g.fillStyle = C.sub; g.font = `600 30px ${F}`; g.fillText(`資格note・${scope === "all" ? "すべての資格" : examInfo().examShortName}`, P, P + 24);
+  g.fillStyle = C.navy; g.font = `700 64px "Noto Serif JP",serif`; g.fillText(`${y}年${m + 1}月の学習`, P, P + 112);
+  // 月の数字
+  const last = new Date(y, m + 1, 0).getDate(); let qs = 0, studied = 0;
+  for (let i = 1; i <= last; i++) { const n = count(dayKey(new Date(y, m, i))); qs += n; if (n) studied++; }
+  const stats = [[`${studied}日`, "学習した日"], [`${qs}問`, "解いた問題"], [`${streak()}日`, "連続学習（いま）"]];
+  const sw = (W - P * 2 - 32) / 3;
+  stats.forEach(([v, l], i) => {
+    const x = P + i * (sw + 16); g.fillStyle = C.card; rr(x, P + 150, sw, 150, 24); g.fill();
+    g.fillStyle = C.navy; g.font = `800 52px ${F}`; g.fillText(v, x + 28, P + 228);
+    g.fillStyle = C.sub; g.font = `600 26px ${F}`; g.fillText(l, x + 28, P + 270);
+  });
+  // カレンダー
+  const top = P + 336, cw = (W - P * 2 - 64) / 7, wk = Math.ceil((new Date(y, m, 1).getDay() + new Date(y, m + 1, 0).getDate()) / 7), cardH = Math.min(H - top - P - 70, 110 + 24 + cw * wk);
+  g.fillStyle = C.card; rr(P, top, W - P * 2, cardH, 28); g.fill();
+  g.textAlign = "center"; g.font = `700 26px ${F}`;
+  [..."日月火水木金土"].forEach((w, i) => { g.fillStyle = i === 0 ? "#E0533D" : i === 6 ? "#2D7FF0" : C.sub; g.fillText(w, P + 32 + cw * i + cw / 2, top + 56); });
+  const first = new Date(y, m, 1).getDay(), weeks = Math.ceil((first + last) / 7), ch = Math.min(cw, (cardH - 110) / weeks);
+  for (let i = 1; i <= last; i++) {
+    const pos = first + i - 1, col = pos % 7, row = Math.floor(pos / 7);
+    const x = P + 32 + cw * col, yy = top + 84 + ch * row, n = count(dayKey(new Date(y, m, i)));
+    const a = n === 0 ? 0 : n < 5 ? 0.25 : n < 15 ? 0.5 : 1;
+    g.fillStyle = a ? `rgba(243,146,32,${a})` : "#FBF8F2"; rr(x + 6, yy + 6, cw - 12, ch - 12, 16); g.fill();
+    g.fillStyle = a === 1 ? "#2a1a05" : C.ink; g.font = `700 32px ${F}`; g.fillText(String(i), x + cw / 2, yy + ch / 2 + 2);
+    if (n) { g.font = `600 20px ${F}`; g.fillStyle = a === 1 ? "#2a1a05" : C.sub; g.fillText(`${n}問`, x + cw / 2, yy + ch / 2 + 32); }
+  }
+  // 凡例
+  g.textAlign = "left"; g.font = `600 24px ${F}`; g.fillStyle = C.sub;
+  const ly = H - P - 20; g.fillText("少ない", P, ly);
+  [0.25, 0.5, 1].forEach((a, i) => { g.fillStyle = `rgba(243,146,32,${a})`; rr(P + 90 + i * 44, ly - 24, 32, 32, 8); g.fill(); });
+  g.fillStyle = C.sub; g.fillText("多い", P + 90 + 3 * 44 + 6, ly);
+  g.textAlign = "right"; g.fillText("beqd1106.com/shikakunote", W - P, ly);
+  c.toBlob((b) => b && saveFile(b, `資格note_カレンダー_${y}年${m + 1}月.png`), "image/png");
 }
 
 /* ---------- 設定・書き出し ---------- */
