@@ -1,6 +1,6 @@
 /* ネタ箱 — 画面の部品だけを端末に置いておく（API の中身は置かない） */
-const CACHE = 'netabako-v6';
-const SHELL = ['./', './index.html', './app.css?v=4', './app.js?v=5', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
+const CACHE = 'netabako-v7';
+const SHELL = ['./', './index.html', './app.css?v=5', './app.js?v=6', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

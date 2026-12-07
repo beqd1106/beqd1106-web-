@@ -277,7 +277,7 @@ function renderPhotos() {
   $('vids').innerHTML = vs.map((x, i) => `<li class="vid">
       ${x.thumb ? `<img src="${x.thumb}" alt="${i + 1}本目の1コマ">` : '<img alt="">'}
       <span class="vid-play" aria-hidden="true"><svg><use href="#i-reel"/></svg></span>
-      <div class="vid-txt"><b>${vs.length > 1 ? (i + 1) + '本目・' : '動画・'}${x.dur ? len(x.dur) + '・' : ''}${(x.file.size / 1048576).toFixed(0)}MB</b></div>
+      <div class="vid-txt"><b>${vs.length > 1 ? (i + 1) + '本目・' : '動画・'}${x.dur ? len(x.dur) + '・' : ''}${mb(x.file.size)}MB</b></div>
       <button type="button" class="del" data-vdel="${i}" aria-label="${i + 1}本目を外す"><svg><use href="#i-x"/></svg></button>
       ${vs.length > 1 ? `<span class="mv"><button type="button" data-vmv="-1" data-i="${i}" aria-label="前へ" ${i === 0 ? 'disabled' : ''}><svg><use href="#i-left"/></svg></button><button type="button" data-vmv="1" data-i="${i}" aria-label="後ろへ" ${i === vs.length - 1 ? 'disabled' : ''}><svg><use href="#i-right"/></svg></button></span>` : ''}
     </li>`).join('');
@@ -310,6 +310,7 @@ $('thumbs').addEventListener('click', (e) => {
 $('fileCam').addEventListener('change', (e) => { addFiles(e.target.files, e.target.closest('.pick-btn')); e.target.value = ''; });
 $('fileLib').addEventListener('change', (e) => { addFiles(e.target.files, e.target.closest('.pick-btn')); e.target.value = ''; });
 
+function mb(n) { const m = n / 1048576; return m < 10 ? Math.max(0.1, m).toFixed(1) : m.toFixed(0); }
 /* ---------------- 動画：長さと1コマだけ先に読む（中身は送るときに3MBずつ） ---------------- */
 function readVideo(file) {
   return new Promise((ok, ng) => {
