@@ -4,6 +4,7 @@ const DATA_V = "20261208a";
 const STORE_KEY = "shikakunote.web.v1";
 const INTERVALS = [1, 3, 7, 14, 30]; // iOS版と同じ間隔反復
 const SET_SIZE = 5;
+const DRILL_SIZE = 10; // ランダム問題1回の問題数（iOSと同じ）
 
 /* ---------- 小道具 ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -402,7 +403,8 @@ async function viewQuiz(mode, arg) {
   else if (mode === "fav") { ids = shuffle(st.fav).slice(0, SET_SIZE); title = "お気に入り"; }
   else if (mode === "one") { ids = pickMix(D, 1).map((q) => q.id); title = "1問だけ"; }
   else if (mode === "d") { ids = pickMix(D, SET_SIZE, arg).map((q) => q.id); title = domainInfo(arg)?.title || "分野別"; }
-  else if (mode === "lesson") { const l = D.lessons.find((x) => x.id === arg); ids = shuffle((l?.quizIds || []).filter((id) => D.byId.has(id))).slice(0, SET_SIZE); title = l?.title || "レッスンの確認"; }
+  else if (mode === "lesson") { const l = D.lessons.find((x) => x.id === arg); const all = (l?.quizIds || []).filter((id) => D.byId.has(id)); ids = [...shuffle(all.filter((id) => !st.r[id])), ...shuffle(all.filter((id) => st.r[id]))].slice(0, SET_SIZE); title = l?.title || "レッスンの確認"; } // まだ解いていない確認問題から出す
+  else if (mode === "drill") { const l = D.lessons.find((x) => x.id === arg); ids = shuffle((l?.drillQuizIds || []).filter((id) => D.byId.has(id))).slice(0, DRILL_SIZE); title = `ランダム問題・${l?.title || ""}`; }
   else if (mode === "two") { ids = pickMix(D, 2, arg || undefined).map((q) => q.id); title = "あと2問"; }
   else if (mode === "ids") { ids = arg.split(",").filter((id) => D.byId.has(id)); title = "もう一度"; }
   else { ids = pickMix(D, SET_SIZE).map((q) => q.id); title = "ミックス"; }
@@ -416,7 +418,7 @@ async function viewQuiz(mode, arg) {
     return;
   }
   const resume = mode === "resume" && st.sess;
-  Q = { D, ids, title, i: resume ? st.sess.i : 0, results: resume ? st.sess.results || {} : {}, sel: new Set(), submitted: false, hint: 0, usedHint: false, unsure: false, mode };
+  Q = { D, ids, title, i: resume ? st.sess.i : 0, results: resume ? st.sess.results || {} : {}, sel: new Set(), submitted: false, hint: 0, usedHint: false, unsure: false, mode, arg };
   saveSess(); drawQ();
 }
 function saveSess() {
@@ -518,6 +520,18 @@ function drawDone() {
   const tc = todayCount(), goal = S.set.goal;
   const st = exState(); st.sess = null; save();
   const nl = nextLessonOf(Q.D, st);
+  // レッスンの確認問題のあと：次のレッスンか、別の確認問題か。確認問題を全部解いたら、次のレッスンかランダム問題か
+  const ql = Q.mode === "lesson" ? Q.D.lessons.find((x) => x.id === Q.arg) : null;
+  let more = "";
+  if (ql) {
+    const rest = (ql.quizIds || []).filter((id) => Q.D.byId.has(id) && !st.r[id]).length;
+    const dn = (ql.drillQuizIds || []).filter((id) => Q.D.byId.has(id)).length;
+    if (rest) more = `<a class="btn btn-secondary btn-block" href="#/quiz/lesson/${ql.id}?k=${Date.now()}" id="moreQ">別の確認問題へ（${Math.min(rest, SET_SIZE)}問）</a>`;
+    else if (dn) more = `<a class="btn btn-secondary btn-block" href="#/quiz/drill/${ql.id}" id="moreQ">ランダム問題へ（${Math.min(dn, DRILL_SIZE)}問）</a>`;
+  }
+  // 次のレッスンへ進むか選ぶところに、この資格全体の進み具合を出す（達成感のため）
+  const ln = Q.D.lessons.length, rn = Q.D.lessons.filter((x) => st.lessons.includes(x.id)).length, pct = ln ? Math.floor((rn / ln) * 100) : 0;
+  const prog = nl && ln ? `<div class="overall" aria-label="全体の進み具合 ${pct}%"><div class="overall-top"><span class="cap">全体の進み具合</span><b class="num">${pct}%</b></div><div class="bar"><i style="width:${pct}%"></i></div><span class="cap num">レッスン ${rn}/${ln}本・あと${ln - rn}本</span></div>` : "";
   render(`
     <section class="card done">
       <img class="done-img" src="done.png" srcset="done.png 1x, done@2x.png 2x" width="150" height="155" alt="">
@@ -526,9 +540,11 @@ function drawDone() {
       <p class="muted" style="margin:0">${okN === n ? "全問正解。この調子です。" : missed.length ? `間違えた${missed.length}問は復習に入れました。明日またどうぞ。` : "おつかれさまでした。"}</p>
       <p class="cap" style="margin:10px 0 0">今日は全資格で ${tc}問（目標 ${goal}問）・連続 ${streak()}日</p>
     </section>
+    ${prog}
     <div class="stack" style="margin-top:16px">
-      ${missed.length ? `<a class="btn btn-cta btn-block" href="#/quiz/ids/${missed.join(",")}">間違えた${missed.length}問をもう一度</a>` : ""}
-      ${nl ? `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>` : `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/quiz/${Q.mode === "d" ? "d/" + Q.D.byId.get(Q.ids[0]).domain : "mix"}?n=2" data-two>あと2問だけ（約1分）</a>`}
+      ${ql && nl ? `<a class="btn btn-cta btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>${more}` : ""}
+      ${missed.length ? `<a class="btn ${ql && nl ? "btn-secondary" : "btn-cta"} btn-block" href="#/quiz/ids/${missed.join(",")}">間違えた${missed.length}問をもう一度</a>` : ""}
+      ${ql && nl ? "" : nl ? `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>${more}` : more || `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/quiz/${Q.mode === "d" ? "d/" + Q.D.byId.get(Q.ids[0]).domain : "mix"}?n=2" data-two>あと2問だけ（約1分）</a>`}
       <a class="btn btn-ghost btn-block" href="#/home">今日はここまで</a>
     </div>`);
   topbar("back", "#/home", "結果");

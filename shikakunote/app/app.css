@@ -732,3 +732,11 @@ details.more{margin-top:var(--s4)}
 .cd-score b{font-size:22px;line-height:1}
 .cd-score .pk{background:var(--blue-soft);color:var(--blue)}
 .cd-score .ng{background:var(--card2);color:var(--sub);border:1px solid var(--line)}
+
+/* 次のレッスンへ進むか選ぶところの「全体の進み具合」 */
+.overall{margin-top:16px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--green) 9%,transparent)}
+.overall-top{display:flex;align-items:baseline;justify-content:space-between}
+.overall-top b{font-size:22px;color:var(--green)}
+.overall .bar i{background:var(--green)}
+.overall .cap{display:block;margin-top:6px}
+.overall-top .cap{margin-top:0;font-weight:700}
