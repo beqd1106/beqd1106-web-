@@ -722,6 +722,19 @@ async function exportCalendarImage(y, m, scope, count) {
   c.toBlob((b) => b && saveFile(b, `資格note_カレンダー_${y}年${m + 1}月.png`), "image/png");
 }
 
+/* ---------- 表示（自動・ライト・ダーク） ---------- */
+// 選んだ値は localStorage "shikakunote.theme"（index.html の先頭でも読む）。自動はブラウザ・端末の設定に合わせ、途中で変わってもついていく。
+const THEME_KEY = "shikakunote.theme";
+const darkMQ = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+function themePref() { try { const t = localStorage.getItem(THEME_KEY); return t === "light" || t === "dark" ? t : "system"; } catch { return "system"; } }
+function applyTheme() {
+  const t = themePref(); const dark = t === "dark" || (t === "system" && !!darkMQ?.matches);
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  document.getElementById("themeColor")?.setAttribute("content", dark ? "#151a22" : "#F7F3EA");
+}
+darkMQ?.addEventListener?.("change", () => { if (themePref() === "system") applyTheme(); });
+applyTheme();
+
 /* ---------- 設定・書き出し ---------- */
 function exportData() {
   const blob = new Blob([JSON.stringify({ app: "shikakunote-web", format: 1, exportedAt: new Date().toISOString(), data: S })], { type: "application/json" });
@@ -731,7 +744,9 @@ function exportData() {
 function viewSettings() {
   topbar("back", "#/home", "設定"); tabbar("record");
   render(`
-    <section class="card">
+    <section class="card stack">
+      <div class="setting"><span id="themeLbl">表示</span><div class="seg" role="group" aria-labelledby="themeLbl" id="theme">${[["system", "自動"], ["light", "ライト"], ["dark", "ダーク"]].map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${themePref() === v}">${l}</button>`).join("")}</div></div>
+      <p class="cap" style="margin:0">「自動」はブラウザ・端末の設定（ライト／ダーク）に合わせます。</p>
       <div class="setting"><label for="goal">1日の目標（問）</label><select id="goal" style="font:inherit;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)">${[5, 10, 15, 20, 30].map((n) => `<option ${S.set.goal === n ? "selected" : ""}>${n}</option>`).join("")}</select></div>
     </section>
     <h2 class="h-sec">ホーム画面に追加</h2>
@@ -748,6 +763,11 @@ function viewSettings() {
       <button class="btn btn-ghost" id="rs2" style="color:var(--red)">すべての記録を消す</button>
     </section>
     <p class="foot">資格note Web（試験運用版）。問題・解説はすべてオリジナルです。誤りに気づいたら iPhone版のサポートページからお知らせください。<br><a href="../">資格note サポートページ</a>・<a href="../privacy/">プライバシーポリシー</a></p>`);
+  $("#theme").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]"); if (!b) return;
+    try { localStorage.setItem(THEME_KEY, b.dataset.v); } catch {}
+    applyTheme(); document.querySelectorAll("#theme button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  });
   $("#goal").addEventListener("change", (e) => { S.set.goal = Number(e.target.value); save(); toast("保存しました"); });
   $("#exp").addEventListener("click", exportData);
   $("#imp").addEventListener("change", async (e) => {

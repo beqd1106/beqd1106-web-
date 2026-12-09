@@ -11,14 +11,13 @@
   --tab-h:64px;
   color-scheme:light;
 }
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){
+/* ダーク：<html data-theme="dark">（index.html の先頭で、設定「表示」とブラウザの設定から決める） */
+:root[data-theme="dark"]{
     --bg:#151a22; --card:#1e2530; --card2:#232b37; --ink:#ECEFF4; --sub:#a2abb9; --line:#2f3846;
     --navy:#9db8e6; --blue:#6aa5ff; --blue-soft:#1f2c42; --orange:#f5a54a; --orange-soft:#3a2d1c;
     --green:#4cc785; --green-soft:#1b3328; --red:#f07a66; --red-soft:#3a221f;
     --shadow:0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.25); --shadow-press:0 1px 2px rgba(0,0,0,.3);
     color-scheme:dark;
-  }
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -84,7 +83,7 @@ a.card.row{display:flex}
 .btn:active{transform:scale(.97)}
 .btn[disabled]{opacity:.45;cursor:not-allowed;transform:none}
 .btn-primary{background:#1B2A4A;color:#fff}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .btn-primary{background:#9db8e6;color:#111827}}
+:root[data-theme="dark"] .btn-primary{background:#9db8e6;color:#111827}
 .btn-cta{background:var(--orange);color:#2a1a05}
 .btn-secondary{background:var(--card);border-color:var(--line);color:var(--navy);box-shadow:var(--shadow)}
 .btn-ghost{background:transparent;color:var(--navy)}
@@ -93,7 +92,7 @@ a.card.row{display:flex}
 
 /* 次の一手 */
 .hero{position:relative;overflow:hidden;background:linear-gradient(140deg,#1B2A4A 0%,#243a63 100%);color:#fff;border:none}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .hero{background:linear-gradient(140deg,#25395f 0%,#2d4675 100%);border:1px solid #3a5280}}
+:root[data-theme="dark"] .hero{background:linear-gradient(140deg,#25395f 0%,#2d4675 100%);border:1px solid #3a5280}
 .hero .eyebrow{font-size:12px;font-weight:800;letter-spacing:.08em;opacity:.75}
 .hero h2{color:#fff;font-size:21px;margin:6px 0 4px}
 .hero p{margin:0 0 var(--s4);opacity:.85;font-size:14px}
