@@ -587,7 +587,7 @@ async function viewLesson(id) {
 }
 
 /* ---------- 操作トレーニング（train.js を必要なときだけ読む） ---------- */
-const TRAIN_MOD = { dify: ["./train.js?v=7", "Dify"], wia: ["./train_wa.js?v=5", "WinActor"], saa: ["./train_aws.js?v=1", "AWS"] };
+const TRAIN_MOD = { dify: ["./train.js?v=7", "Dify"], wia: ["./train_wa.js?v=5", "WinActor"], saa: ["./train_aws.js?v=2", "AWS"] };
 const TRAIN_EXAMS = Object.keys(TRAIN_MOD);
 const TRAIN_INTRO = {
   Dify: "Difyのワークフロー編集画面と同じ配置・用語・手順で、ブロックを置いてつなぎ、設定して、テスト実行で自動採点します。",

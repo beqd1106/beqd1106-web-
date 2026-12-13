@@ -762,7 +762,7 @@ details.more{margin-top:var(--s4)}
 .aw-region select:disabled{opacity:.75;cursor:default}
 .aw-pop{position:absolute;top:44px;z-index:40;background:#fff;color:var(--a-ink);border:1px solid var(--a-line);border-radius:12px;box-shadow:0 12px 32px rgba(16,24,40,.22);padding:6px}
 .aw-hits{left:0;right:0}
-.aw-svcs{left:12px;width:min(520px,calc(100% - 24px));display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.aw-svcs{left:12px;width:min(520px,calc(100% - 24px));display:grid;grid-template-columns:1fr 1fr;gap:2px;max-height:min(72vh,560px);overflow-y:auto}
 .aw-pop button{display:flex;flex-direction:column;align-items:flex-start;width:100%;padding:8px 10px;border:none;border-radius:8px;background:none;cursor:pointer;text-align:left}
 .aw-pop button:hover,.aw-pop button:focus-visible{background:var(--a-blue-soft)}
 .aw-pop small{color:var(--a-sub);font-size:12px}
