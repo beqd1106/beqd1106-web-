@@ -587,8 +587,18 @@ async function viewLesson(id) {
 }
 
 /* ---------- 操作トレーニング（train.js を必要なときだけ読む） ---------- */
-const TRAIN_EXAMS = ["dify", "wia"];
-const TRAIN_MOD = { dify: ["./train.js?v=7", "Dify"], wia: ["./train_wa.js?v=5", "WinActor"] };
+const TRAIN_MOD = { dify: ["./train.js?v=7", "Dify"], wia: ["./train_wa.js?v=5", "WinActor"], saa: ["./train_aws.js?v=1", "AWS"] };
+const TRAIN_EXAMS = Object.keys(TRAIN_MOD);
+const TRAIN_INTRO = {
+  Dify: "Difyのワークフロー編集画面と同じ配置・用語・手順で、ブロックを置いてつなぎ、設定して、テスト実行で自動採点します。",
+  WinActor: "WinActorのシナリオ編集と同じ考え方（開始から終了へ上から下に並べる・パレット・プロパティ・変数一覧）で組み立て、実行で自動採点します。",
+  AWS: "AWSマネジメントコンソールと同じ配置・用語・設定項目の名前で、要件どおりに作る（構築）・誤った設定を見つけて直す（トラブル対応）を練習し、自動で採点します。本物のAWSには接続しない、非公式の練習用シミュレーターです（AWSとは関係ありません）。",
+};
+const TRAIN_FOOT = {
+  Dify: "スマホでは、ブロックの右の丸をタップ → つなぎ先のブロックをタップ、でつなげます。ブロックはドラッグで動かせます。",
+  WinActor: "フローチャートの「＋」をタップして、そこに置くノードをパレットから選びます。",
+  AWS: "スマホでは、左上のボタンでサービスのメニューを開きます。分類とレベルで絞り込めます。",
+};
 async function viewTrain(id) {
   const e = examInfo();
   if (!TRAIN_EXAMS.includes(e.key)) return go("#/home");
@@ -596,10 +606,12 @@ async function viewTrain(id) {
   if (!id) {
     topbar("back", "#/home", "操作トレーニング"); tabbar("practice");
     const ts = m.taskList();
-    return render(`<h1 class="h-title" style="margin:4px 0 4px">操作トレーニング</h1>
-      <p class="cap" style="margin:0 0 16px">${tool === "Dify" ? "Difyのワークフロー編集画面と同じ配置・用語・手順で、ブロックを置いてつなぎ、設定して、テスト実行で自動採点します。" : "WinActorのシナリオ編集と同じ考え方（開始から終了へ上から下に並べる・パレット・プロパティ・変数一覧）で組み立て、実行で自動採点します。"}本物の画面の画像は使っていない練習用の画面です。</p>
-      <div class="stack">${ts.map((t, i) => `<a class="card press row" href="#/train/${t.id}"><span class="ic ${t.done ? "ic-green" : "ic-blue"}" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none">${t.done ? I.check : `<b>${i + 1}</b>`}</span><div style="flex:1;min-width:0"><b style="color:var(--navy)">${esc(t.title)}</b><div class="cap">${t.app === "workflow" ? "Workflow" : t.app === "chatflow" ? "Chatflow" : esc(t.app)}・${esc(t.goal)}</div></div>${I.chev}</a>`).join("")}</div>
-      ${tool === "Dify" ? `<p class="cap" style="margin-top:16px">スマホでは、ブロックの右の丸をタップ → つなぎ先のブロックをタップ、でつなげます。ブロックはドラッグで動かせます。</p>` : `<p class="cap" style="margin-top:16px">フローチャートの「＋」をタップして、そこに置くノードをパレットから選びます。</p>`}`);
+    render(`<h1 class="h-title" style="margin:4px 0 4px">操作トレーニング</h1>
+      <p class="cap" style="margin:0 0 16px">${TRAIN_INTRO[tool]}本物の画面の画像は使っていない練習用の画面です。</p>
+      ${m.renderList ? `<div id="trlist"></div><p class="cap" style="margin-top:16px">${TRAIN_FOOT[tool]}</p>` : `<div class="stack">${ts.map((t, i) => `<a class="card press row" href="#/train/${t.id}"><span class="ic ${t.done ? "ic-green" : "ic-blue"}" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none">${t.done ? I.check : `<b>${i + 1}</b>`}</span><div style="flex:1;min-width:0"><b style="color:var(--navy)">${esc(t.title)}</b><div class="cap">${t.app === "workflow" ? "Workflow" : t.app === "chatflow" ? "Chatflow" : esc(t.app)}・${esc(t.goal)}</div></div>${I.chev}</a>`).join("")}</div>
+      <p class="cap" style="margin-top:16px">${TRAIN_FOOT[tool]}</p>`}`);
+    if (m.renderList) m.renderList($("#trlist"));
+    return;
   }
   topbar("back", "#/train", "操作トレーニング"); tabbar("practice");
   // エディタは画面いっぱいに使う（下のタブは隠す。ほかの画面に移ると tabbar() で戻る）
