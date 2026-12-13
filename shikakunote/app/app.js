@@ -9,6 +9,20 @@ const DRILL_SIZE = 10; // ランダム問題1回の問題数（iOSと同じ）
 /* ---------- 小道具 ---------- */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// 「```」の行で囲んだ部分をコード（等幅・字下げそのまま・横スクロール）にする。囲みが無ければ esc と同じ。
+const rich = (s) => {
+  s = String(s ?? "");
+  if (!s.includes("```")) return esc(s);
+  let out = "", buf = [], code = false;
+  const flush = () => {
+    const t = buf.join("\n"); buf = [];
+    if (code) { if (t) out += `<pre class="code" tabindex="0" aria-label="コード"><code>${esc(t)}</code></pre>`; }
+    else { const u = t.replace(/^\n+|\n+$/g, ""); if (u) out += `<span class="rt">${esc(u)}</span>`; }
+  };
+  for (const line of s.split("\n")) { if (line.trim().startsWith("```")) { flush(); code = !code; } else buf.push(line); }
+  flush();
+  return out;
+};
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const dayNum = (d = new Date()) => Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -86,12 +100,13 @@ function lessonBodyHTML(l, focusKey) {
   let marked = !focusKey || inPoints || focusKey.length < 2;
   const bodyHTML = (body) => {
     const at = marked ? -1 : body.indexOf(focusKey);
+    if (body.includes("```")) return rich(body);
     if (at < 0) return esc(body);
     marked = true;
     return `${esc(body.slice(0, at))}<mark class="hit" id="point-hit">${esc(focusKey)}</mark>${esc(body.slice(at + focusKey.length))}`;
   };
   return (l.sections || []).map((s) => {
-    if (s.heading !== POINTS_HEADING) return `<h2>${esc(s.heading)}</h2><p>${bodyHTML(s.body)}</p>`;
+    if (s.heading !== POINTS_HEADING) return `<h2>${esc(s.heading)}</h2><div class="lp">${bodyHTML(s.body)}</div>`;
     const items = s.body.split("\n").map((line) => line.replace(/^・/, "")).filter(Boolean).map((line) => {
       const at = line.indexOf("："); const key = at > 0 ? line.slice(0, at) : ""; const desc = at > 0 ? line.slice(at + 1) : line;
       const hit = focusKey && key === focusKey;
@@ -437,7 +452,7 @@ function drawQ() {
   render(`
     <div class="qhead"><span class="cap num" style="font-weight:800;color:var(--navy)">${Q.i + 1} / ${n}</span><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${Q.i + (Q.submitted ? 1 : 0)}"><i style="width:${((Q.i + (Q.submitted ? 1 : 0)) / n) * 100}%"></i></div><span class="cap">${left > 0 ? `残り約${Math.max(1, Math.round(left * 0.6))}分` : "あと少し"}</span></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><span class="tag">${esc(domainInfo(q.domain)?.shortTitle || "")}</span>${multi ? `<span class="tag orange">${q.correctAnswers.length}つ選ぶ</span>` : ""}${lsn && !Q.submitted ? `<button class="pill-btn pill-sm" id="lsn" style="margin-left:auto" aria-label="この問題の教材を開く（答えは光りません）">${I.book}教材</button>` : ""}</div>
-    <p class="qtext">${esc(q.question)}</p>
+    <div class="qtext">${rich(q.question)}</div>
     <div role="group" aria-label="選択肢">
     ${q.choices.map((c, i) => {
       let cls = "";
@@ -847,7 +862,7 @@ async function viewPlay(id) {
   render(`<div class="listen-wrap" role="dialog" aria-label="聞き流し ${esc(title)}">
     <div class="listen-top"><button class="icon-btn" id="lx" aria-label="閉じる">${I.x}</button><span class="t">${esc(title)}・<span id="lc">1</span>/${qs.length}</span><button class="icon-btn" id="ls" aria-label="読み上げの設定">${I.gear}</button></div>
     <div class="reel" id="reel">${qs.map((q, i) => `<section class="slide" data-i="${i}">
-      <div class="slide-body"><span class="phase" id="ph${i}">問題</span><div class="q">${esc(q.question)}</div>
+      <div class="slide-body"><span class="phase" id="ph${i}">問題</span><div class="q">${rich(q.question)}</div>
         <ol>${q.choices.map((c, j) => `<li class="${"c" + i + "-" + j}">${esc(c)}</li>`).join("")}</ol>
         <div class="ex" id="ex${i}" hidden>${esc(q.explanation)}</div></div>
       <div class="rail"><button data-fav="${q.id}" aria-pressed="${st.fav.includes(q.id)}"><span class="ib">${st.fav.includes(q.id) ? I.starF : I.star}</span>お気に入り</button>
@@ -1136,7 +1151,7 @@ function drawCard(dir = 0) {
     const multi = q.correctAnswers.length > 1;
     inner = `<div class="cd-face cd-quiz">
       <span class="cd-kicker">${I.bolt}<span>1問チェック</span></span>
-      <p class="cd-q">${esc(q.question)}</p>
+      <div class="cd-q">${rich(q.question)}</div>
       ${multi ? `<p class="cap">正しいものを${q.correctAnswers.length}つ選んでください。</p>` : ""}
       <div class="cd-choices">${q.choices.map((c, j) => {
         const st = !a ? "" : q.correctAnswers.includes(j) ? " ok" : a.sel.has(j) ? " ng" : " dim";
@@ -1148,7 +1163,7 @@ function drawCard(dir = 0) {
     inner = `<div class="cd-face">
       <span class="cd-kicker">${esc(unit.title)}</span>
       <h2 class="cd-head">${esc(k.head)}</h2>
-      <p class="cd-body">${esc(k.body)}</p>
+      <div class="cd-body">${rich(k.body)}</div>
       ${k.ex ? `<div class="cd-ex"><span>例</span><p>${esc(k.ex)}</p></div>` : ""}
     </div>`;
   }
@@ -1182,7 +1197,7 @@ function quizBlockHTML(q, idx, a, sel) {
   const multi = q.correctAnswers.length > 1;
   return `<div class="cd-face cd-quiz us-q" id="usq-${idx}">
     <span class="cd-kicker">${I.bolt}<span>1問チェック</span></span>
-    <p class="cd-q">${esc(q.question)}</p>
+    <div class="cd-q">${rich(q.question)}</div>
     ${multi ? `<p class="cap">正しいものを${q.correctAnswers.length}つ選んでください。</p>` : ""}
     <div class="cd-choices">${q.choices.map((c, j) => {
       const st = !a ? "" : q.correctAnswers.includes(j) ? " ok" : a.sel.has(j) ? " ng" : " dim";
@@ -1196,7 +1211,7 @@ function drawUnitScroll(focus) {
   const { unit, l, cd, ui, D } = C;
   const html = unit.cards.map((k, idx) => {
     if (k.t === "quiz") { const s = C.sa[idx]; return quizBlockHTML(D.byId.get(k.q), idx, s?.ans, s?.sel); }
-    return `<div class="us-pt"><h2 class="us-head">${esc(k.head)}</h2><p class="us-body">${esc(k.body)}</p>${k.ex ? `<div class="cd-ex"><span>例</span><p>${esc(k.ex)}</p></div>` : ""}</div>`;
+    return `<div class="us-pt"><h2 class="us-head">${esc(k.head)}</h2><div class="us-body">${rich(k.body)}</div>${k.ex ? `<div class="cd-ex"><span>例</span><p>${esc(k.ex)}</p></div>` : ""}</div>`;
   }).join("");
   const nq = unit.cards.filter((k) => k.t === "quiz").length;
   const answered = Object.values(C.sa).filter((x) => x.ans).length;
