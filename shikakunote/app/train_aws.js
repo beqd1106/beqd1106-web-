@@ -1,7 +1,7 @@
 // 操作トレーニング（AWS・SAA）— マネジメントコンソールの「配置・流れ・用語・設定項目の名前」に合わせた練習用シミュレーター。
 // AWSのロゴ・サービスアイコン画像は使わない。実在のAWSには接続せず、すべてブラウザ内の擬似状態で動く。
 // サービスの画面（一覧・詳細・作成ウィザード）は部品として共通化してあり、お題は train_aws_tasks.js に足すだけで増やせる。
-import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK } from "./train_aws_tasks.js?v=2";
+import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn } from "./train_aws_tasks.js?v=3";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ico = (d, w = 16) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -16,9 +16,9 @@ const IC = {
    サービスと左メニュー
    ===================================================================== */
 const SVCS = {
-  iam: { name: "IAM", desc: "アクセス管理（ユーザー・ロール・ポリシー）", global: true, nav: [["アクセス管理", [["roles", "ロール"], ["policies", "ポリシー"], ["-", "ユーザーグループ"], ["-", "ユーザー"]]]] },
-  vpc: { name: "VPC", desc: "仮想ネットワーク", nav: [["仮想プライベートクラウド", [["vpcs", "お使いの VPC"], ["subnets", "サブネット"], ["rtbs", "ルートテーブル"], ["igws", "インターネットゲートウェイ"], ["eips", "Elastic IP"], ["nats", "NAT ゲートウェイ"], ["endpoints", "エンドポイント"]]], ["セキュリティ", [["-", "ネットワーク ACL"], ["sgs", "セキュリティグループ"]]]] },
-  ec2: { name: "EC2", desc: "仮想サーバー・ロードバランサー・Auto Scaling", nav: [["インスタンス", [["instances", "インスタンス"], ["lts", "起動テンプレート"]]], ["ロードバランシング", [["lbs", "ロードバランサー"], ["tgs", "ターゲットグループ"]]], ["Auto Scaling", [["asgs", "Auto Scaling グループ"]]], ["Elastic Block Store", [["snaps", "スナップショット"]]]] },
+  iam: { name: "IAM", desc: "アクセス管理（ユーザー・ロール・ポリシー）", global: true, nav: [["アクセス管理", [["roles", "ロール"], ["policies", "ポリシー"], ["cpols", "カスタマー管理ポリシー"], ["-", "ユーザーグループ"], ["-", "ユーザー"]]]] },
+  vpc: { name: "VPC", desc: "仮想ネットワーク", nav: [["仮想プライベートクラウド", [["vpcs", "お使いの VPC"], ["subnets", "サブネット"], ["rtbs", "ルートテーブル"], ["igws", "インターネットゲートウェイ"], ["eips", "Elastic IP"], ["nats", "NAT ゲートウェイ"], ["endpoints", "エンドポイント"], ["peerings", "ピアリング接続"]]], ["セキュリティ", [["-", "ネットワーク ACL"], ["sgs", "セキュリティグループ"]]]] },
+  ec2: { name: "EC2", desc: "仮想サーバー・ロードバランサー・Auto Scaling", nav: [["インスタンス", [["instances", "インスタンス"], ["lts", "起動テンプレート"]]], ["ロードバランシング", [["lbs", "ロードバランサー"], ["tgs", "ターゲットグループ"]]], ["Auto Scaling", [["asgs", "Auto Scaling グループ"]]], ["Elastic Block Store", [["vols", "ボリューム"], ["snaps", "スナップショット"]]]] },
   s3: { name: "S3", desc: "オブジェクトストレージ", global: true, nav: [["", [["buckets", "汎用バケット"], ["-", "アクセスポイント"]]]] },
   rds: { name: "RDS", desc: "マネージドなリレーショナルデータベース", nav: [["", [["dbs", "データベース"], ["groups", "サブネットグループ"], ["-", "スナップショット"]]]] },
   cw: { name: "CloudWatch", desc: "監視（メトリクス・アラーム・ログ）", nav: [["アラーム", [["alarms", "すべてのアラーム"]]], ["", [["-", "ロググループ"], ["-", "メトリクス"]]]] },
@@ -34,8 +34,12 @@ const SVCS = {
   r53: { name: "Route 53", desc: "DNS・ヘルスチェック・ルーティング", global: true, nav: [["DNS 管理", [["zones", "ホストゾーン"]]], ["", [["hcs", "ヘルスチェック"]]]] },
   cf: { name: "CloudFront", desc: "コンテンツ配信ネットワーク（CDN）", global: true, nav: [["", [["dists", "ディストリビューション"], ["-", "ポリシー"]]]] },
   orgs: { name: "AWS Organizations", short: "Organizations", desc: "複数アカウントの管理・SCP", global: true, nav: [["", [["accts", "AWS アカウント"], ["ous", "組織構造"], ["scps", "サービスコントロールポリシー"]]]] },
+  secrets: { name: "Secrets Manager", short: "Secrets", desc: "シークレット（認証情報）の保管と自動ローテーション", nav: [["", [["list", "シークレット"], ["-", "レプリケーション"]]]] },
+  waf: { name: "WAF & Shield", short: "WAF", desc: "Web アプリケーションファイアウォール（AWS WAF）", nav: [["AWS WAF", [["acls", "Web ACL"], ["-", "ルールグループ"]]]] },
+  ecache: { name: "ElastiCache", desc: "インメモリキャッシュ（Valkey・Redis OSS・Memcached）", nav: [["", [["clusters", "キャッシュ"], ["-", "サブネットグループ"]]]] },
+  trail: { name: "CloudTrail", desc: "API 操作の記録（監査ログ）", nav: [["", [["trails", "証跡"], ["-", "イベント履歴"]]]] },
 };
-const KEYWORDS = { iam: "iam ロール ポリシー 権限", vpc: "vpc サブネット ネットワーク nat ゲートウェイ セキュリティグループ ルート", ec2: "ec2 インスタンス サーバー ロードバランサー alb elb auto scaling 起動テンプレート", s3: "s3 バケット ストレージ", rds: "rds データベース db mysql", cw: "cloudwatch アラーム 監視 メトリクス", sns: "sns 通知 トピック メール", budgets: "budgets 予算 請求 billing コスト", lambda: "lambda 関数 サーバーレス", apigw: "api gateway api エーピーアイ", ddb: "dynamodb テーブル nosql", sqs: "sqs キュー メッセージ デッドレター", kms: "kms 暗号 キー", backup: "backup バックアップ ボールト", efs: "efs ファイル 共有 nfs", r53: "route53 route 53 dns ドメイン ヘルスチェック", cf: "cloudfront cdn 配信 oac", orgs: "organizations scp アカウント 組織" };
+const KEYWORDS = { iam: "iam ロール ポリシー 権限", vpc: "vpc サブネット ネットワーク nat ゲートウェイ セキュリティグループ ルート", ec2: "ec2 インスタンス サーバー ロードバランサー alb elb auto scaling 起動テンプレート", s3: "s3 バケット ストレージ", rds: "rds データベース db mysql", cw: "cloudwatch アラーム 監視 メトリクス", sns: "sns 通知 トピック メール", budgets: "budgets 予算 請求 billing コスト", lambda: "lambda 関数 サーバーレス", apigw: "api gateway api エーピーアイ", ddb: "dynamodb テーブル nosql", sqs: "sqs キュー メッセージ デッドレター", kms: "kms 暗号 キー", backup: "backup バックアップ ボールト", efs: "efs ファイル 共有 nfs", r53: "route53 route 53 dns ドメイン ヘルスチェック", cf: "cloudfront cdn 配信 oac", orgs: "organizations scp アカウント 組織", secrets: "secrets manager シークレット パスワード ローテーション 認証情報", waf: "waf shield web acl ファイアウォール sql インジェクション レート", ecache: "elasticache キャッシュ valkey redis memcached", trail: "cloudtrail 証跡 監査 ログ" };
 
 const POLICIES = [
   ["AdministratorAccess", "AWS 管理 - ジョブ機能", "すべてのサービスのすべての操作を許可"],
@@ -55,6 +59,7 @@ const RULE_TYPES = [["HTTPS", "443"], ["HTTP", "80"], ["SSH", "22"], ["RDP", "33
 const S3_CLASSES = [["STANDARD_IA", "標準-IA"], ["INTELLIGENT_TIERING", "Intelligent-Tiering"], ["ONEZONE_IA", "1 ゾーン-IA"], ["GLACIER_IR", "Glacier Instant Retrieval"], ["GLACIER", "Glacier Flexible Retrieval"], ["DEEP_ARCHIVE", "Glacier Deep Archive"]];
 const TAKEN_BUCKETS = ["test", "logs", "backup", "my-bucket", "app-logs", "example"];
 const ACCOUNT = "123456789012";
+const ENGINES = { valkey: "Valkey", redis: "Redis OSS", memcached: "Memcached" };
 
 /* =====================================================================
    状態
@@ -70,6 +75,7 @@ const vpcOpts = () => reg(S.vpc.vpcs).map((v) => [v.id, nm(v)]);
 const subOpts = (vpc) => reg(S.vpc.subnets).filter((s) => !vpc || s.vpc === vpc).map((s) => [s.id, `${nm(s)} ・ ${s.az} ・ ${s.cidr}`]);
 const sgOpts = (vpc) => reg(S.vpc.sgs).filter((s) => !vpc || s.vpc === vpc).map((s) => [s.id, `${s.id}（${s.name}）`]);
 const tgOpts = (vpc) => reg(S.ec2.tgs).filter((t) => !vpc || t.vpc === vpc).map((t) => [t.name, `${t.name}（${t.proto}:${t.port}）`]);
+const policyOpts = () => [...POLICIES.map(([n, ty, d]) => [n, n, `${ty} ・ ${d}`]), ...S.iam.pols.map((p) => [p.name, p.name, `カスタマー管理 ・ ${p.desc}`])];
 const ec2Roles = () => S.iam.roles.filter((r) => r.trust.kind === "service" && r.trust.svc === "EC2");
 const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || "").trim());
 const isInt = (s) => /^\d+$/.test(String(s ?? "").trim());
@@ -78,8 +84,8 @@ function toast(msg) { const t = root.querySelector("#aw-toast"); if (!t) return;
 const badge = (text, kind = "ok") => `<span class="aw-st aw-st-${kind}">${ico(kind === "ok" ? IC.ok : kind === "ng" ? IC.ng : "M12 12h.01", 13)}${esc(text)}</span>`;
 const kv = (rows) => `<dl class="aw-kv">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v === "" || v == null ? "-" : v}</dd></div>`).join("")}</dl>`;
 const mini = (head, rows, empty = "ありません") => `<div class="aw-tw"><table class="aw-tbl aw-mini"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="aw-empty">${esc(empty)}</td></tr>`}</tbody></table></div>`;
-const routeStatus = (rt, r) => r.target === "local" || S.vpc.igws.some((g) => g.id === r.target && g.vpc === rt.vpc) || S.vpc.nats.some((n) => n.id === r.target) || S.vpc.endpoints.some((e) => e.id === r.target) ? badge("アクティブ") : badge("ブラックホール", "ng");
-const tgtLabel = (t) => { if (t === "local") return "local"; const g = S.vpc.igws.find((x) => x.id === t); if (g) return `${t}${g.name ? `（${esc(g.name)}）` : ""}`; const n = S.vpc.nats.find((x) => x.id === t); if (n) return `${t}${n.name ? `（${esc(n.name)}）` : ""}`; const ep = S.vpc.endpoints.find((x) => x.id === t); if (ep) return `${t}（VPC エンドポイント）`; return `${esc(t)}（削除済み）`; };
+const routeStatus = (rt, r) => r.target === "local" || S.vpc.igws.some((g) => g.id === r.target && g.vpc === rt.vpc) || S.vpc.nats.some((n) => n.id === r.target) || S.vpc.endpoints.some((e) => e.id === r.target) || S.vpc.peerings.some((p) => p.id === r.target && p.status === "active") ? badge("アクティブ") : badge("ブラックホール", "ng");
+const tgtLabel = (t) => { if (t === "local") return "local"; const g = S.vpc.igws.find((x) => x.id === t); if (g) return `${t}${g.name ? `（${esc(g.name)}）` : ""}`; const n = S.vpc.nats.find((x) => x.id === t); if (n) return `${t}${n.name ? `（${esc(n.name)}）` : ""}`; const ep = S.vpc.endpoints.find((x) => x.id === t); if (ep) return `${t}（VPC エンドポイント）`; const pc = S.vpc.peerings.find((x) => x.id === t); if (pc) return `${t}（ピアリング接続${pc.name ? ` ${esc(pc.name)}` : ""}）`; return `${esc(t)}（削除済み）`; };
 const princLabel = (p) => (p === "*" ? "*（全員・パブリック）" : p.startsWith("role:") ? `arn:aws:iam::${ACCOUNT}:role/${p.slice(5)}` : p.startsWith("cf:") ? `CloudFront ディストリビューション ${p.slice(3)}${S.cf.dists.some((d) => d.id === p.slice(3)) ? "" : "（存在しません）"}` : p);
 const kmsAlias = (id) => S.kms.keys.find((k) => k.id === id)?.alias || id;
 const srcLabel = (src) => src.kind === "sg" ? (src.v === "self" ? "このセキュリティグループ自身" : `${esc(src.v)}（${esc(sgOf(src.v)?.name || "?")}）`) : esc(ruleCidr(src));
@@ -91,7 +97,7 @@ const PAGES = {
   "iam:roles": { t: "ロール", rows: () => S.iam.roles, id: (r) => r.name, global: true,
     cols: [["ロール名", (r) => `<b>${esc(r.name)}</b>`], ["信頼されたエンティティ", (r) => r.trust.kind === "service" ? `AWS のサービス: ${esc(r.trust.svc)}` : esc(r.trust.label || r.trust.kind)], ["許可ポリシー", (r) => esc(r.policies.join(", ") || "-")]],
     create: ["ロールを作成", "iam-role"],
-    detail: (r) => kv([["ARN", `arn:aws:iam::${ACCOUNT}:role/${esc(r.name)}`], ["信頼されたエンティティ", r.trust.kind === "service" ? `AWS のサービス: ${esc(r.trust.svc)}` : esc(r.trust.label)], ["インスタンスプロファイル ARN", r.trust.svc === "EC2" ? `arn:aws:iam::${ACCOUNT}:instance-profile/${esc(r.name)}` : ""], ["説明", esc(r.desc)]]) + `<h4 class="aw-h4">許可ポリシー</h4>` + mini(["ポリシー名", "タイプ"], r.policies.map((p) => [esc(p), "AWS 管理"])),
+    detail: (r) => kv([["ARN", `arn:aws:iam::${ACCOUNT}:role/${esc(r.name)}`], ["信頼されたエンティティ", r.trust.kind === "service" ? `AWS のサービス: ${esc(r.trust.svc)}` : esc(r.trust.label)], ["インスタンスプロファイル ARN", r.trust.svc === "EC2" ? `arn:aws:iam::${ACCOUNT}:instance-profile/${esc(r.name)}` : ""], ["説明", esc(r.desc)]]) + `<h4 class="aw-h4">許可ポリシー</h4>` + mini(["ポリシー名", "タイプ"], r.policies.map((p) => [esc(p), S.iam.pols.some((x) => x.name === p) ? "カスタマー管理" : "AWS 管理"])),
     dos: () => [{ k: "iam-attach", l: "許可を管理", form: "iam-attach", pri: true }, { k: "delete", l: "削除", del: true }],
     del: (r) => { S.iam.roles = S.iam.roles.filter((x) => x !== r); } },
   "iam:policies": { t: "ポリシー", rows: () => POLICIES.map(([name, type, d]) => ({ name, type, d })), id: (r) => r.name, global: true, ro: true,
@@ -141,7 +147,7 @@ const PAGES = {
     dos: () => [{ k: "sg-inbound", l: "インバウンドルールを編集", form: "sg-inbound", pri: true }, { k: "delete", l: "セキュリティグループを削除", del: true }],
     del: (r) => { if (r.name === "default") return "default セキュリティグループは削除できません。"; if (S.vpc.sgs.some((g) => g !== r && g.inb.some((x) => x.src.kind === "sg" && x.src.v === r.id))) return "ほかのセキュリティグループのルールから参照されているため削除できません。"; S.vpc.sgs = S.vpc.sgs.filter((x) => x !== r); } },
   "ec2:instances": { t: "インスタンス", rows: () => reg(S.ec2.instances), id: (r) => r.id,
-    cols: [["Name", (r) => `<b>${esc(r.name || "-")}</b>`], ["インスタンス ID", (r) => esc(r.id)], ["インスタンスの状態", () => badge("実行中")], ["インスタンスタイプ", (r) => esc(r.type)], ["アベイラビリティーゾーン", (r) => esc(subOf(r.subnet)?.az || "-")], ["パブリック IPv4 アドレス", (r) => esc(r.pub || "-")], ["IAM ロール", (r) => esc(r.profile || "-")]],
+    cols: [["Name", (r) => `<b>${esc(r.name || "-")}</b>`], ["インスタンス ID", (r) => esc(r.id)], ["インスタンスの状態", (r) => (r.state === "stopped" ? badge("停止済み", "warn") : badge("実行中"))], ["インスタンスタイプ", (r) => esc(r.type)], ["アベイラビリティーゾーン", (r) => esc(subOf(r.subnet)?.az || "-")], ["パブリック IPv4 アドレス", (r) => esc(r.pub || "-")], ["IAM ロール", (r) => esc(r.profile || "-")]],
     createOff: "インスタンスを起動",
     detail: (r) => kv([["インスタンス ID", esc(r.id)], ["AMI", esc(r.ami)], ["起動テンプレート", esc(S.ec2.lts.find((l) => l.id === r.lt)?.name || "")], ["サブネット", esc(nm(subOf(r.subnet)))], ["パブリック IPv4 アドレス", esc(r.pub)], ["セキュリティグループ", esc(r.sg ? `${r.sg}（${sgOf(r.sg)?.name || ""}）` : "")], ["タグ", esc(Object.entries(r.tags || {}).map(([k, v]) => `${k} = ${v}`).join(", "))], ["IAM ロール", esc(r.profile)]]) + `<h4 class="aw-h4">ユーザーデータ</h4><pre class="aw-pre">${esc(r.ud || "（なし）")}</pre>`,
     dos: () => [{ k: "ec2-role", l: "IAM ロールを変更", form: "ec2-role" }, { k: "delete", l: "インスタンスを終了", del: true }],
@@ -229,7 +235,7 @@ const PAGES = {
   "lambda:fns": { t: "関数", rows: () => reg(S.lambda.fns), id: (r) => r.name,
     cols: [["関数名", (r) => `<b>${esc(r.name)}</b>`], ["ランタイム", (r) => esc(r.runtime)], ["タイムアウト", (r) => `${esc(r.timeout)} 秒`], ["メモリ", (r) => `${esc(r.mem)} MB`], ["VPC", (r) => (r.subnets.length ? "あり" : "なし")]],
     create: ["関数を作成", "fn-create"],
-    detail: (r) => kv([["関数 ARN", `arn:aws:lambda:${esc(r.r)}:${ACCOUNT}:function:${esc(r.name)}`], ["説明", esc(r.desc)], ["ランタイム", esc(r.runtime)], ["実行ロール", esc(r.role)], ["タイムアウト", `${esc(r.timeout)} 秒`], ["メモリ", `${esc(r.mem)} MB`], ["環境変数", r.env ? `TABLE_NAME = ${esc(r.env)}` : ""], ["VPC", esc(r.vpc ? nm(vpcOf(r.vpc)) : "なし")], ["サブネット", esc(r.subnets.map((x) => subOf(x)?.name || x).join(", "))], ["セキュリティグループ", esc(r.sg ? `${r.sg}（${sgOf(r.sg)?.name || ""}）` : "")]]) + (r.ext ? `<h4 class="aw-h4">最近の実行ログ（CloudWatch Logs）</h4><pre class="aw-pre">${esc(fnLog(S, r))}</pre>` : ""),
+    detail: (r) => kv([["関数 ARN", `arn:aws:lambda:${esc(r.r)}:${ACCOUNT}:function:${esc(r.name)}`], ["説明", esc(r.desc)], ["ランタイム", esc(r.runtime)], ["実行ロール", esc(r.role)], ["タイムアウト", `${esc(r.timeout)} 秒`], ["メモリ", `${esc(r.mem)} MB`], ["環境変数", r.env ? `TABLE_NAME = ${esc(r.env)}` : ""], ["VPC", esc(r.vpc ? nm(vpcOf(r.vpc)) : "なし")], ["サブネット", esc(r.subnets.map((x) => subOf(x)?.name || x).join(", "))], ["セキュリティグループ", esc(r.sg ? `${r.sg}（${sgOf(r.sg)?.name || ""}）` : "")]]) + (r.ext || r.writes ? `<h4 class="aw-h4">最近の実行ログ（CloudWatch Logs）</h4><pre class="aw-pre">${esc(fnLog(S, r))}</pre>` : ""),
     dos: () => [{ k: "fn-edit", l: "設定を編集", form: "fn-edit", pri: true }, { k: "delete", l: "削除", del: true }],
     del: (r) => { if (S.apigw.apis.some((a) => a.routes.some((x) => x.fn === r.name))) return "API Gateway の API が使っているため、この練習では先に API を削除します。"; S.lambda.fns = S.lambda.fns.filter((x) => x !== r); } },
   "apigw:apis": { t: "API", rows: () => reg(S.apigw.apis), id: (r) => r.name,
@@ -304,6 +310,77 @@ const PAGES = {
     dos: (r) => [...(r.type !== "aws" ? [{ k: "delete", l: "削除", del: true }] : [])],
     del: (r) => { if (S.orgs.ous.some((o) => o.scps.includes(r.id))) return "ポリシーがアタッチされているため削除できません。先にデタッチします。"; S.orgs.scps = S.orgs.scps.filter((x) => x !== r); } },
 };
+/* ---------- 第2弾（お題31〜42）で足した画面 ---------- */
+const s3PathLabel = (s) => (isPublicSubnet(S, s) ? "インターネットゲートウェイ経由（パブリックサブネット）" : { endpoint: "ゲートウェイ型エンドポイント経由（NAT を通りません）", nat: "NAT ゲートウェイ経由（インターネット側を通ります）", none: "届きません（NAT もエンドポイントもありません）" }[s3Path(S, s)]);
+const presignHTML = (b) => {
+  if (!b.presign) return ""; const p = b.presign, res = presignResult(S, b);
+  return `<h4 class="aw-h4">署名付き URL のテスト（アプリが発行したリンクを、利用者が開いたとき）</h4>` + kv([["URL を発行するロール", esc(p.role)], ["URL の有効期限", `${esc(p.exp)} 分`], ["利用者がリンクを開くまでの時間（練習用の想定）", `${esc(p.after)} 分`], ["結果", badge(res.code, res.ok ? "ok" : "ng")]]);
+};
+Object.assign(PAGES, {
+  "secrets:list": { t: "シークレット", rows: () => reg(S.secrets.items), id: (r) => r.name,
+    cols: [["シークレット名", (r) => `<b>${esc(r.name)}</b>`], ["タイプ", (r) => esc(r.type === "rds" ? "RDS データベースの認証情報" : "その他")], ["暗号化キー", (r) => esc(kmsAlias(r.key))], ["ローテーション", (r) => (r.rot ? `有効（${esc(r.days)} 日ごと）` : "無効")]],
+    create: ["新しいシークレットを保存する", "secret-create"],
+    detail: (r) => kv([["シークレットの ARN", `arn:aws:secretsmanager:${esc(r.r)}:${ACCOUNT}:secret:${esc(r.name)}-AbCdEf`], ["タイプ", "RDS データベースの認証情報"], ["データベース", esc(r.db)], ["ユーザー名", esc(r.user)], ["暗号化キー", esc(kmsAlias(r.key))], ["自動ローテーション", r.rot ? `有効（${esc(r.days)} 日ごと）` : "無効（パスワードは、自分で変えない限り、同じまま）"], ["ローテーション関数", r.rot ? "AWS が作成した RDS 用の関数（練習用）" : ""]]) + `<h4 class="aw-h4">アプリからの読み方（イメージ）</h4><pre class="aw-pre">${esc(`secret = secrets_client.get_secret_value(SecretId="${r.name}")\n# パスワードはコードや設定ファイルに書かず、実行時にここから取る`)}</pre>`,
+    dos: () => [{ k: "secret-rot", l: "ローテーションを編集", form: "secret-rot", pri: true }, { k: "delete", l: "削除", del: true }],
+    del: (r) => { S.secrets.items = S.secrets.items.filter((x) => x !== r); } },
+  "waf:acls": { t: "Web ACL", rows: () => reg(S.waf.acls), id: (r) => r.name,
+    cols: [["名前", (r) => `<b>${esc(r.name)}</b>`], ["スコープ", (r) => (r.scope === "regional" ? "リージョン（ALB など）" : "CloudFront（グローバル）")], ["デフォルトアクション", (r) => (r.def === "allow" ? "許可（Allow）" : "ブロック（Block）")], ["ルール", (r) => `${r.groups.length + (r.rate ? 1 : 0)} 件`], ["関連付けたリソース", (r) => esc(r.assoc.join(", ") || "なし")]],
+    create: ["Web ACL を作成", "waf-create"],
+    detail: (r) => kv([["スコープ", r.scope === "regional" ? `リージョン（${esc(regName(r.r))}）` : "CloudFront（グローバル）"], ["デフォルトアクション", r.def === "allow" ? "許可（どのルールにも当たらないリクエストを通す）" : "ブロック（どのルールにも当たらないリクエストも止める）"]]) + `<h4 class="aw-h4">ルール（上から順に評価）</h4>` + mini(["ルール名", "種類", "アクション"], [...r.groups.map((g) => [esc(g), "マネージドルールグループ", "ルールグループ内の設定に従う"]), ...(r.rate ? [["rate-limit", `レートベース（同じ IP から 5 分間に ${esc(r.rate.limit)} リクエスト）`, r.rate.action === "block" ? badge("ブロック", "ng") : badge("カウント（止めない）", "warn")]] : [])], "ルールがありません（デフォルトアクションだけが働きます）") + `<h4 class="aw-h4">関連付けたリソース</h4>` + mini(["ロードバランサー"], r.assoc.map((a) => [esc(a)]), "なし（Web ACL は、リソースに関連付けて初めて効きます）"),
+    dos: () => [{ k: "delete", l: "削除", del: true }],
+    del: (r) => { S.waf.acls = S.waf.acls.filter((x) => x !== r); } },
+  "ecache:clusters": { t: "キャッシュ", rows: () => reg(S.ecache.clusters), id: (r) => r.name,
+    cols: [["名前", (r) => `<b>${esc(r.name)}</b>`], ["エンジン", (r) => esc(ENGINES[r.engine])], ["状態", () => badge("使用可能")], ["ノードタイプ", (r) => esc(r.node)], ["Multi-AZ", (r) => (r.multiAz ? "有効" : "無効")], ["VPC", (r) => esc(nm(vpcOf(r.vpc)))]],
+    create: ["キャッシュを作成", "ecache-create"],
+    detail: (r) => kv([["プライマリエンドポイント（イメージ）", `${esc(r.name)}.abc123.apne1.cache.amazonaws.com:${r.engine === "memcached" ? "11211" : "6379"}`], ["エンジン", esc(ENGINES[r.engine])], ["ノードタイプ", esc(r.node)], ["Multi-AZ（自動フェイルオーバー）", r.multiAz ? "有効" : r.engine === "memcached" ? "なし（Memcached にはレプリカがありません）" : "無効"], ["転送中の暗号化", r.encTransit ? "有効" : "無効"], ["保存時の暗号化", r.encRest ? "有効" : "無効"], ["VPC", esc(nm(vpcOf(r.vpc)))], ["セキュリティグループ", esc(r.sg ? `${r.sg}（${sgOf(r.sg)?.name || ""}）` : "")]]) + `<h4 class="aw-h4">サブネットグループ</h4>` + mini(["サブネット", "アベイラビリティーゾーン", "種類"], r.subnets.map((id) => subOf(id)).filter(Boolean).map((s) => [esc(nm(s)), esc(s.az), isPublicSubnet(S, s) ? badge("パブリック", "warn") : badge("プライベート")])),
+    dos: () => [{ k: "delete", l: "削除", del: true }],
+    del: (r) => { S.ecache.clusters = S.ecache.clusters.filter((x) => x !== r); } },
+  "trail:trails": { t: "証跡", rows: () => reg(S.trail.trails), id: (r) => r.name,
+    cols: [["名前", (r) => `<b>${esc(r.name)}</b>`], ["すべてのリージョンに適用", (r) => (r.allr ? "はい" : "いいえ")], ["S3 バケット", (r) => esc(r.bucket)], ["ログファイルの検証", (r) => (r.valid ? "有効" : "無効")], ["ログ記録", () => badge("ログ記録中")]],
+    create: ["証跡を作成", "trail-create"],
+    detail: (r) => kv([["証跡名", esc(r.name)], ["適用範囲", r.allr ? "すべてのリージョン" : `このリージョン（${esc(regName(r.r))}）だけ`], ["管理イベント", { all: "読み取り・書き込み（すべて）", read: "読み取りのみ", write: "書き込みのみ" }[r.events]], ["保存先の S3 バケット", esc(r.bucket)], ["ログファイルの検証", r.valid ? "有効（ダイジェストファイルが作られ、改ざんを確かめられます）" : "無効（ログが書き換えられても、気づけません）"]]),
+    dos: () => [{ k: "trail-edit", l: "証跡を編集", form: "trail-edit", pri: true }, { k: "delete", l: "削除", del: true }],
+    del: (r) => { S.trail.trails = S.trail.trails.filter((x) => x !== r); } },
+  "vpc:peerings": { t: "ピアリング接続", rows: () => reg(S.vpc.peerings), id: (r) => r.id,
+    cols: [["Name", (r) => `<b>${esc(r.name || "-")}</b>`], ["ピアリング接続 ID", (r) => esc(r.id)], ["ステータス", (r) => (r.status === "active" ? badge("アクティブ") : badge("承認待ち（pending-acceptance）", "warn"))], ["リクエスタの VPC", (r) => esc(nm(vpcOf(r.req)))], ["アクセプタの VPC", (r) => esc(nm(vpcOf(r.acc)))], ["CIDR（リクエスタ ⇔ アクセプタ）", (r) => `${esc(vpcOf(r.req)?.cidr)} ⇔ ${esc(vpcOf(r.acc)?.cidr)}`]],
+    create: ["ピアリング接続を作成", "pcx-create"],
+    detail: (r) => { const ps = peerPairs(S, r), ok = ps.length > 0 && ps.every((x) => x.fwd && x.back); return kv([["ピアリング接続 ID", esc(r.id)], ["ステータス", r.status === "active" ? "アクティブ" : "承認待ち（承認するまで、通信できません）"], ["リクエスタの VPC", esc(nm(vpcOf(r.req)))], ["アクセプタの VPC", esc(nm(vpcOf(r.acc)))], ["疎通テストの結果（練習用）", ok ? badge("通信できます") : badge("通信できません", "ng")]]) + `<h4 class="aw-h4">疎通テスト（プライベートサブネット同士。送信元のルートテーブルに、相手の CIDR → このピアリング接続 の経路があるか）</h4>` + mini(["サブネット（リクエスタ側 ⇔ アクセプタ側）", "往路（→）", "復路（←）"], ps.map((x) => [`${esc(nm(x.a))} ⇔ ${esc(nm(x.b))}`, x.fwd ? badge("OK") : badge("経路なし", "ng"), x.back ? badge("OK") : badge("経路なし", "ng")]), "テストできるサブネットがありません"); },
+    dos: (r) => [...(r.status === "pending-acceptance" ? [{ k: "pcx-accept", l: "リクエストを承認", pri: true, fn: () => { r.status = "active"; return "ピアリング接続を承認しました（ルートテーブルに経路を入れるまで、通信はできません）"; } }] : []), { k: "delete", l: "削除", del: true }],
+    del: (r) => { S.vpc.peerings = S.vpc.peerings.filter((x) => x !== r); } },
+  "ec2:vols": { t: "ボリューム", rows: () => reg(S.ec2.vols), id: (r) => r.id,
+    cols: [["Name", (r) => `<b>${esc(r.name || "-")}</b>`], ["ボリューム ID", (r) => esc(r.id)], ["サイズ", (r) => `${esc(r.size)} GiB`], ["暗号化", (r) => (r.enc ? badge("暗号化済み") : badge("暗号化なし", "warn"))], ["アベイラビリティーゾーン", (r) => esc(r.az)], ["状態", (r) => (r.inst ? badge("使用中") : badge("利用可能", "warn"))], ["アタッチ先", (r) => esc(S.ec2.instances.find((i) => i.id === r.inst)?.name || r.inst || "-")]],
+    createOff: "ボリュームを作成",
+    detail: (r) => kv([["ボリューム ID", esc(r.id)], ["サイズ", `${esc(r.size)} GiB`], ["アベイラビリティーゾーン", esc(r.az)], ["暗号化", r.enc ? `はい（KMS キー：${esc(kmsAlias(r.kms || "aws/ebs"))}）` : "いいえ"], ["アタッチ先", esc(S.ec2.instances.find((i) => i.id === r.inst)?.name || "なし（利用可能）")]]) + (r.enc ? "" : `<p class="aw-info warn">このボリュームは暗号化されていません。EBS では、すでにあるボリュームの設定を、あとから「暗号化」に変える操作はありません。</p>`),
+    dos: (r) => [{ k: "vol-snap", l: "スナップショットを作成", pri: true, fn: () => { S.ec2.snaps.push({ id: newId("snap"), desc: `Snapshot of ${r.id}`, vol: r.id, volGone: false, days: 0, enc: r.enc, size: r.size, r: r.r }); return "スナップショットを作成しました"; } }, r.inst ? { k: "vol-detach", l: "ボリュームのデタッチ", fn: () => { r.inst = ""; return "ボリュームをデタッチしました"; } } : { k: "vol-attach", l: "ボリュームのアタッチ", form: "vol-attach" }, { k: "delete", l: "ボリュームを削除", del: true }],
+    del: (r) => { if (r.inst) return "インスタンスにアタッチされているボリュームは、削除できません。先にデタッチします。"; S.ec2.vols = S.ec2.vols.filter((x) => x !== r); S.ec2.snaps.forEach((s) => { if (s.vol === r.id) s.volGone = true; }); } },
+  "ec2:snaps": { t: "スナップショット", rows: () => reg(S.ec2.snaps), id: (r) => r.id,
+    cols: [["スナップショット ID", (r) => `<b>${esc(r.id)}</b>`], ["説明", (r) => esc(r.desc)], ["ボリューム ID", (r) => esc(r.vol)], ["ボリュームの状態", (r) => (r.volGone ? badge("削除済み", "warn") : badge("使用中"))], ["暗号化", (r) => (r.enc === undefined ? "-" : r.enc ? badge("暗号化済み") : badge("暗号化なし", "warn"))], ["作成日", (r) => `${esc(r.days)} 日前`]],
+    createOff: "スナップショットを作成",
+    detail: (r) => kv([["スナップショット ID", esc(r.id)], ["説明", esc(r.desc)], ["ボリューム ID", esc(r.vol)], ["元のボリューム", r.volGone ? "削除済み（このスナップショットだけが残っています）" : "使用中"], ["暗号化", r.enc === undefined ? "" : r.enc ? "はい" : "いいえ"], ["作成日", `${esc(r.days)} 日前`]]),
+    dos: () => [{ k: "snap-copy", l: "スナップショットのコピー", form: "snap-copy", pri: true }, { k: "snap-vol", l: "スナップショットからボリュームを作成", form: "snap-vol" }, { k: "delete", l: "スナップショットを削除", del: true }],
+    del: (r) => { S.ec2.snaps = S.ec2.snaps.filter((x) => x !== r); } },
+  "iam:cpols": { t: "カスタマー管理ポリシー", rows: () => S.iam.pols, id: (r) => r.name, global: true,
+    cols: [["ポリシー名", (r) => `<b>${esc(r.name)}</b>`], ["タイプ", () => "カスタマー管理"], ["使用中のロール", (r) => esc(S.iam.roles.filter((x) => x.policies.includes(r.name)).map((x) => x.name).join(", ") || "-")], ["ステートメント", (r) => `${r.st.length} 件`]],
+    create: ["ポリシーを作成", "cpol-create"],
+    detail: (r) => kv([["ポリシーの ARN", `arn:aws:iam::${ACCOUNT}:policy/${esc(r.name)}`], ["説明", esc(r.desc)]]) + `<h4 class="aw-h4">許可内容（ステートメント）</h4>` + mini(["効果", "アクション", "リソース"], r.st.map((x) => [x.eff === "Deny" ? badge("Deny（拒否）", "ng") : badge("Allow（許可）"), esc(x.act), esc(x.res === "*" ? "*（すべてのリソース）" : x.res)]), "ステートメントがありません"),
+    dos: () => [{ k: "cpol-edit", l: "ポリシーを編集", form: "cpol-edit", pri: true }, { k: "delete", l: "削除", del: true }],
+    del: (r) => { if (S.iam.roles.some((x) => x.policies.includes(r.name))) return "ロールにアタッチされているため削除できません。先にロールから外します。"; S.iam.pols = S.iam.pols.filter((x) => x !== r); } },
+});
+// すでにある画面に、情報を足す（もとの定義は変えずに包む）
+{
+  const wrap = (k, f) => { const d = PAGES[k].detail; PAGES[k].detail = (r) => d(r) + f(r); };
+  wrap("s3:buckets", presignHTML);
+  wrap("vpc:subnets", (r) => kv([["S3 への通信の経路", s3PathLabel(r)]]));
+  wrap("sqs:queues", (r) => (r.proc ? kv([["（練習用の情報）コンシューマーの処理時間", `約 ${esc(r.proc)} 秒`], ["重複して処理された件数（直近）", sqsDup(r) === 0 ? badge("0 件") : badge(`${sqsDup(r)} 件`, "ng")]]) : ""));
+  wrap("ddb:tables", (r) => (r.spiky ? kv([["（練習用の情報）アクセスの特徴", r.mode === "ondemand" ? "キャンペーンの急増にも、自動で追従します" : "キャンペーンのたびに書き込みが急増します（先週は、決めた容量を超えた書き込みが拒否されました）"]]) : ""));
+  wrap("ec2:instances", (r) => kv([["インスタンスの状態", r.state === "stopped" ? "停止済み（インスタンスの料金は止まっていますが、EBS ボリュームなどの料金は続きます）" : "実行中"]]));
+  PAGES["s3:buckets"].dos = (r) => [...(r.presign ? [{ k: "s3-presign", l: "署名付き URL の設定を編集", form: "s3-presign" }] : []), { k: "s3-lifecycle", l: "ライフサイクルルールを作成", form: "s3-lifecycle", pri: !r.presign }, { k: "s3-bpa", l: "ブロックパブリックアクセスを編集", form: "s3-bpa" }, { k: "s3-ver", l: "バージョニングを編集", form: "s3-ver" }, { k: "s3-enc", l: "デフォルトの暗号化を編集", form: "s3-enc" }, { k: "s3-policy", l: "バケットポリシーを編集", form: "s3-policy" }, { k: "s3-repl", l: "レプリケーションルールを作成", form: "s3-repl" }, { k: "delete", l: "バケットを削除", del: true }];
+  PAGES["ddb:tables"].dos = () => [{ k: "ddb-edit", l: "設定を編集", form: "ddb-edit", pri: true }, { k: "delete", l: "削除", del: true }];
+  const instDel = PAGES["ec2:instances"].del;
+  PAGES["ec2:instances"].dos = (r) => [r.state === "stopped" ? { k: "ec2-start", l: "インスタンスを開始", fn: () => { r.state = "running"; return "インスタンスを開始しました"; } } : { k: "ec2-stop", l: "インスタンスを停止", fn: () => { r.state = "stopped"; return "インスタンスを停止しました"; } }, { k: "ec2-tags", l: "タグを管理", form: "ec2-tags" }, { k: "ec2-role", l: "IAM ロールを変更", form: "ec2-role" }, { k: "delete", l: "インスタンスを終了", del: true }];
+  PAGES["ec2:instances"].del = (r) => { const e = instDel(r); S.ec2.vols.forEach((v) => { if (v.inst === r.id) v.inst = ""; }); return e; };
+}
+
 const METRICS = { cpu: "平均 CPU 使用率", netin: "平均ネットワーク入力（バイト）", netout: "平均ネットワーク出力（バイト）", alb: "ターゲットあたりの Application Load Balancer リクエスト数" };
 const PERIODS = { 60: "1分", 300: "5分", 900: "15分", 3600: "1時間" };
 const STATES = { ALARM: "アラーム状態", OK: "OK", INSUFFICIENT_DATA: "データ不足" };
@@ -332,7 +409,7 @@ const FORMS = {
         { k: "trust", l: "信頼されたエンティティタイプ", t: "radio", req: true, def: "", opts: () => [["service", "AWS のサービス", "EC2、Lambda などの AWS のサービスが、このアカウントで操作できるようにします。"], ["account", "AWS アカウント", "このアカウントや別のアカウントのエンティティが操作できるようにします。"], ["web", "ウェブアイデンティティ", "外部のウェブ ID プロバイダーでサインインした利用者に許可します。"], ["saml", "SAML 2.0 フェデレーション", "社内のディレクトリでサインインした利用者に許可します。"], ["custom", "カスタム信頼ポリシー", "信頼ポリシーを自分で書きます。"]] },
         { k: "svc", l: "ユースケース（サービスまたはユースケース）", t: "sel", req: true, def: "", show: (v) => v.trust === "service", opts: () => [["", "（選択）"], ["EC2", "EC2"], ["Lambda", "Lambda"], ["Elastic Container Service", "Elastic Container Service"], ["CloudFormation", "CloudFormation"]] },
       ] },
-      { t: "許可を追加", fields: [{ k: "pol", l: "許可ポリシー", t: "multi", search: true, def: [], d: "付けるポリシーにチェックします。", opts: () => POLICIES.map(([n, ty, d]) => [n, n, `${ty} ・ ${d}`]) }] },
+      { t: "許可を追加", fields: [{ k: "pol", l: "許可ポリシー", t: "multi", search: true, def: [], d: "付けるポリシーにチェックします。", opts: () => policyOpts() }] },
       { t: "名前、確認、および作成", fields: [
         { k: "name", l: "ロール名", t: "text", req: true, def: "", ph: "例：ec2-s3-readonly", d: "英数字と「+=,.@-_」が使えます。", v: (x) => (!/^[\w+=,.@-]+$/.test(x) ? "ロール名に使えない文字が入っています。" : S.iam.roles.some((r) => r.name.toLowerCase() === x.toLowerCase()) ? "同じ名前のロールがすでにあります。" : "") },
         { k: "desc", l: "説明", t: "area", def: "", ph: "このロールの用途" },
@@ -374,7 +451,7 @@ const FORMS = {
     steps: [{ t: "ルート", fields: [{ k: "routes", l: "ルート", t: "grid", add: "ルートを追加", blank: () => ({ dest: "", target: "" }), fixed: (row) => row.target === "local" || row.target.startsWith("vpce-"),
       cols: [
         { k: "dest", l: "送信先", t: (row) => (row.target === "local" || row.target.startsWith("vpce-") ? "ro" : "text"), ph: "例：0.0.0.0/0", ro: (row) => row.dest },
-        { k: "target", l: "ターゲット", t: (row) => (row.target === "local" || row.target.startsWith("vpce-") ? "ro" : "sel"), ro: (row) => row.target, opts: (row, v, ctx) => [["", "（ターゲットを選択）"], ...S.vpc.igws.filter((g) => g.vpc === ctx.vpc).map((g) => [g.id, `インターネットゲートウェイ ${g.id}${g.name ? `（${g.name}）` : ""}`]), ...S.vpc.nats.filter((n) => n.vpc === ctx.vpc).map((n) => [n.id, `NAT ゲートウェイ ${n.id}${n.name ? `（${n.name}）` : ""}`]), ...(row.target && !S.vpc.igws.some((g) => g.id === row.target) && !S.vpc.nats.some((n) => n.id === row.target) ? [[row.target, `${row.target}（削除済み・ブラックホール）`]] : [])] },
+        { k: "target", l: "ターゲット", t: (row) => (row.target === "local" || row.target.startsWith("vpce-") ? "ro" : "sel"), ro: (row) => row.target, opts: (row, v, ctx) => [["", "（ターゲットを選択）"], ...S.vpc.igws.filter((g) => g.vpc === ctx.vpc).map((g) => [g.id, `インターネットゲートウェイ ${g.id}${g.name ? `（${g.name}）` : ""}`]), ...S.vpc.nats.filter((n) => n.vpc === ctx.vpc).map((n) => [n.id, `NAT ゲートウェイ ${n.id}${n.name ? `（${n.name}）` : ""}`]), ...S.vpc.peerings.filter((p) => p.req === ctx.vpc || p.acc === ctx.vpc).map((p) => [p.id, `ピアリング接続 ${p.id}${p.name ? `（${p.name}）` : ""}`]), ...(row.target && !S.vpc.igws.some((g) => g.id === row.target) && !S.vpc.nats.some((n) => n.id === row.target) && !S.vpc.peerings.some((p) => p.id === row.target) ? [[row.target, `${row.target}（削除済み・ブラックホール）`]] : [])] },
       ],
       v: (rows) => { const seen = new Set(); for (const r of rows) { if (r.target.startsWith("vpce-")) continue; if (!parseCidr(r.dest)) return `送信先「${r.dest || "（空）"}」の CIDR が正しくありません（例：0.0.0.0/0）。`; if (seen.has(r.dest.trim())) return `送信先 ${r.dest} が重複しています。`; seen.add(r.dest.trim()); if (!r.target) return "ターゲットを選んでください。"; } return ""; } }] }],
     done: (v, ctx) => { ctx.routes = v.routes.map((r) => ({ dest: r.dest.trim(), target: r.target })); return "ルートを保存しました"; } },
@@ -659,7 +736,7 @@ const SQS_CFG = [
 Object.assign(FORMS, {
   "iam-attach": { svc: "iam", page: "iam:roles", title: "許可を管理", submit: "変更を保存",
     init: (r) => ({ pol: [...r.policies] }),
-    steps: [{ t: "許可ポリシーをアタッチ", fields: [{ k: "pol", l: "許可ポリシー", t: "multi", search: true, def: [], d: "付けるポリシーにチェックします。外すと、ロールから取り除かれます。", opts: () => POLICIES.map(([n, ty, d]) => [n, n, `${ty} ・ ${d}`]) }] }],
+    steps: [{ t: "許可ポリシーをアタッチ", fields: [{ k: "pol", l: "許可ポリシー", t: "multi", search: true, def: [], d: "付けるポリシーにチェックします。外すと、ロールから取り除かれます。", opts: () => policyOpts() }] }],
     done: (v, r) => { r.policies = [...v.pol]; return "許可を更新しました"; } },
   "s3-policy": { svc: "s3", page: "s3:buckets", title: "バケットポリシーを編集", submit: "変更の保存",
     init: (b) => ({ st: (b.policy || []).map((x) => ({ ...x })) }),
@@ -699,9 +776,9 @@ Object.assign(FORMS, {
     ] }],
     done: (v) => { S.lambda.fns.push({ name: v.name.trim(), runtime: v.runtime, role: v.role, timeout: String(v.timeout).trim(), mem: v.mem, env: v.env.trim(), vpc: v.vpc, subnets: v.vpc ? v.subnets : [], sg: v.vpc ? v.sg : "", ext: 0, desc: "", r: S.region }); return "関数を作成しました"; } },
   "fn-edit": { svc: "lambda", page: "lambda:fns", as: "fn-create", title: "設定を編集", submit: "保存",
-    init: (f) => ({ timeout: f.timeout, mem: f.mem, env: f.env, vpc: f.vpc || "", subnets: [...f.subnets], sg: f.sg || "" }),
-    steps: [{ t: "基本設定と VPC", fields: FN_CFG }],
-    done: (v, f) => { Object.assign(f, { timeout: String(v.timeout).trim(), mem: v.mem, env: v.env.trim(), vpc: v.vpc, subnets: v.vpc ? v.subnets : [], sg: v.vpc ? v.sg : "" }); return "設定を保存しました"; } },
+    init: (f) => ({ role: f.role, timeout: f.timeout, mem: f.mem, env: f.env, vpc: f.vpc || "", subnets: [...f.subnets], sg: f.sg || "" }),
+    steps: [{ t: "基本設定と VPC", fields: [{ k: "role", l: "実行ロール", t: "sel", req: true, def: "", d: "関数が AWS のほかのサービスを使うときの権限です。Lambda を信頼しているロールだけが出ます。", opts: () => [["", "（ロールを選択）"], ...lambdaRoles().map((r) => [r.name, r.name])] }, ...FN_CFG] }],
+    done: (v, f) => { Object.assign(f, { role: v.role, timeout: String(v.timeout).trim(), mem: v.mem, env: v.env.trim(), vpc: v.vpc, subnets: v.vpc ? v.subnets : [], sg: v.vpc ? v.sg : "" }); return "設定を保存しました"; } },
   "api-create": { svc: "apigw", page: "apigw:apis", title: "API を作成", submit: "API を作成",
     init: () => ({ routes: [] }),
     steps: [{ t: "API の設定", fields: [
@@ -853,6 +930,164 @@ FORMS["asg-edit"] = { svc: "ec2", page: "ec2:asgs", as: "asg-create", title: "�
   init: (a) => ({ des: a.des, min: a.min, max: a.max, pol: a.policy ? "target" : "none", metric: a.policy?.metric || "cpu", target: a.policy?.target || "" }),
   steps: [{ t: "グループサイズとスケーリングを設定", fields: FORMS["asg-create"].steps[3].fields }],
   done: (v, a) => { Object.assign(a, { des: v.des, min: v.min, max: v.max, policy: v.pol === "target" ? { kind: "target", metric: v.metric, target: String(v.target).trim() } : null }); return "Auto Scaling グループを更新しました"; } };
+
+/* ---------- 第2弾（お題31〜42）で足したフォーム ---------- */
+const DDB_ACTS = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:*", "s3:GetObject", "s3:PutObject", "*"];
+const polGrid = () => ({ k: "st", l: "ステートメント（効果・アクション・リソース）", t: "grid", add: "ステートメントを追加", req: true, blank: () => ({ eff: "Allow", act: "dynamodb:GetItem", res: "" }),
+  cols: [
+    { k: "eff", l: "効果", t: () => "sel", opts: () => [["Allow", "許可（Allow）"], ["Deny", "拒否（Deny）"]] },
+    { k: "act", l: "アクション", t: () => "sel", opts: () => DDB_ACTS.map((a) => [a, a === "*" ? "*（すべての操作）" : a]) },
+    { k: "res", l: "リソース", t: () => "sel", opts: () => [["", "（選択）"], ["*", "*（すべてのリソース）"], ...S.ddb.tables.map((t) => [ddbArn(t.name), ddbArn(t.name)]), ...S.s3.buckets.map((b) => [`arn:aws:s3:::${b.name}/*`, `arn:aws:s3:::${b.name}/*`])] },
+  ],
+  v: (rows) => (rows.some((r) => !r.res) ? "リソースを選んでください。" : "") });
+const TRAIL_CFG = [
+  { k: "allr", t: "check", def: false, cl: "すべてのリージョンに適用", d: "有効にすると、今後増えるリージョンも含め、すべてのリージョンの操作を1つの証跡で記録します。" },
+  { k: "events", l: "管理イベント", t: "sel", def: "write", d: "リソースの作成・変更・削除などの操作（管理イベント）のうち、どれを記録するかです。", opts: () => [["read", "読み取りのみ"], ["write", "書き込みのみ"], ["all", "すべて（読み取り・書き込み）"]] },
+  { k: "bucket", l: "保存先の S3 バケット", t: "sel", req: true, def: "", d: "ログの保存先です。バケットへの書き込みを CloudTrail に許すポリシーは、コンソールで作るとき AWS が自動で設定します。", opts: () => [["", "（バケットを選択）"], ...S.s3.buckets.map((b) => [b.name, b.name])] },
+  { k: "valid", t: "check", def: false, cl: "ログファイルの検証を有効にする", d: "ダイジェストファイル（ログの署名つき一覧）を作り、保存したログが改ざん・削除されていないか、後から確かめられるようにします。" },
+];
+Object.assign(FORMS, {
+  "secret-create": { svc: "secrets", page: "secrets:list", title: "新しいシークレットを保存する", submit: "保存",
+    steps: [
+      { t: "シークレットのタイプを選択", fields: [
+        { k: "type", l: "シークレットのタイプ", t: "radio", req: true, def: "", opts: () => [["rds", "RDS データベースの認証情報", "RDS のユーザー名とパスワードを、データベースと組にして保管します。自動ローテーションに対応します。"], ["other", "その他のシークレットのタイプ", "この練習では使いません。", true]] },
+        { k: "user", l: "ユーザー名", t: "text", req: true, def: "", ph: "例：app_admin", show: (v) => v.type === "rds", v: (x) => (!/^\w+$/.test(x) ? "英数字とアンダースコアで入れてください。" : "") },
+        { k: "pwinfo", t: "info", show: (v) => v.type === "rds", html: () => "パスワード：AWS が自動で生成して保管します（この練習では、パスワードを入力する欄はありません）。" },
+        { k: "key", l: "暗号化キー", t: "sel", def: "aws/secretsmanager", show: (v) => v.type === "rds", d: "シークレットの暗号化に使う KMS のキーです。", opts: () => [["aws/secretsmanager", "aws/secretsmanager（AWS 管理のキー）"], ...reg(S.kms.keys).map((k) => [k.id, k.alias])] },
+        { k: "db", l: "データベース", t: "sel", req: true, def: "", show: (v) => v.type === "rds", d: "この認証情報を使う RDS のデータベースを選びます。ローテーションでは、このデータベースのパスワードが変わります。", opts: () => [["", "（データベースを選択）"], ...reg(S.rds.dbs).map((d) => [d.id, `${d.id}（${d.engine}）`])] },
+      ] },
+      { t: "シークレットを設定", fields: [
+        { k: "name", l: "シークレット名", t: "text", req: true, def: "", ph: "例：prod/orders/db", v: (x) => (!/^[\w/+=.@-]+$/.test(x) ? "英数字と「/_+=.@-」で入れてください。" : S.secrets.items.some((s) => s.name === x) ? "同じ名前のシークレットがあります。" : "") },
+        { k: "desc", l: "説明 - オプション", t: "text", def: "" },
+      ] },
+      { t: "ローテーションを設定 - オプション", fields: [
+        { k: "rot", t: "check", def: false, cl: "自動ローテーションを有効にする", d: "パスワードを、決めた間隔で自動的に入れ替えます。アプリは、シークレットを実行時に取りに行くので、入れ替わっても動き続けます。" },
+        { k: "days", l: "ローテーションの間隔（日）", t: "num", req: true, def: "", ph: "例：30", show: (v) => !!v.rot, v: (x) => (!isInt(x) || +x < 1 ? "1 以上の整数で入れてください。" : "") },
+        { k: "rinfo", t: "info", show: (v) => !!v.rot, html: () => "ローテーション関数：AWS が、RDS 用の関数を自動で作ります。この関数が、データベースと Secrets Manager の両方に届くネットワークが必要です。" },
+      ] },
+      { t: "確認", fields: [{ k: "sum", t: "info", html: (v) => `${esc(v.name)} ・ RDS データベースの認証情報（${esc(v.db)}・ユーザー ${esc(v.user)}）<br>ローテーション：${v.rot ? `${esc(v.days)} 日ごと` : "なし"}` }] },
+    ],
+    done: (v) => { S.secrets.items.push({ name: v.name.trim(), type: v.type, user: v.user.trim(), db: v.db, key: v.key, desc: v.desc.trim(), rot: !!v.rot, days: v.rot ? String(v.days).trim() : "", r: S.region }); return "シークレットを保存しました"; } },
+  "secret-rot": { svc: "secrets", page: "secrets:list", title: "ローテーションを編集", submit: "保存",
+    init: (s) => ({ rot: s.rot, days: s.days }),
+    steps: [{ t: "自動ローテーション", fields: [
+      { k: "rot", t: "check", def: false, cl: "自動ローテーションを有効にする", d: "パスワードを、決めた間隔で自動的に入れ替えます。" },
+      { k: "days", l: "ローテーションの間隔（日）", t: "num", req: true, def: "", ph: "例：30", show: (v) => !!v.rot, v: (x) => (!isInt(x) || +x < 1 ? "1 以上の整数で入れてください。" : "") },
+    ] }],
+    done: (v, s) => { s.rot = !!v.rot; s.days = v.rot ? String(v.days).trim() : ""; return "ローテーションの設定を保存しました"; } },
+  "waf-create": { svc: "waf", page: "waf:acls", title: "Web ACL を作成", submit: "Web ACL を作成",
+    steps: [
+      { t: "Web ACL の詳細を入力", fields: [
+        { k: "name", l: "名前", t: "text", req: true, def: "", ph: "例：web-acl", v: (x) => (!/^[\w-]+$/.test(x) ? "英数字・ハイフン・アンダースコアで入れてください。" : S.waf.acls.some((a) => a.name === x) ? "同じ名前の Web ACL があります。" : "") },
+        { k: "scope", l: "リソースタイプ（スコープ）", t: "radio", req: true, def: "", opts: () => [["regional", "リージョン別リソース（ALB・API Gateway など）", "選んだリージョンの ALB や API Gateway REST API に関連付けます。"], ["cloudfront", "Amazon CloudFront ディストリビューション", "グローバル。CloudFront のディストリビューションに関連付けます。"]] },
+        { k: "def", l: "デフォルトアクション", t: "radio", req: true, def: "", d: "どのルールにも当たらなかったリクエストを、どう扱うかです。", opts: () => [["allow", "許可（Allow）", "どのルールにも当たらなかったリクエストを通します。"], ["block", "ブロック（Block）", "どのルールにも当たらなかったリクエストも止めます。"]] },
+        { k: "assoc", l: "関連付けるリソース", t: "multi", def: [], show: (v) => v.scope === "regional", d: "Web ACL は、リソースに関連付けて初めて効きます。", opts: () => reg(S.ec2.lbs).filter((l) => l.type === "application").map((l) => [l.name, l.name, `${l.scheme === "internet-facing" ? "インターネット向け" : "内部"} ・ ${regName(l.r)}`]) },
+      ] },
+      { t: "ルールを追加", fields: [
+        { k: "groups", l: "マネージドルールグループ", t: "multi", def: [], d: "AWS が最新の攻撃パターンに合わせて更新してくれるルールのまとまりです。", opts: () => [["AWSManagedRulesCommonRuleSet", "AWSManagedRulesCommonRuleSet", "一般的な Web の脅威（よくある攻撃）を防ぐ、基本のルールセット"], ["AWSManagedRulesSQLiRuleSet", "AWSManagedRulesSQLiRuleSet", "SQL インジェクションの攻撃パターンを防ぐ"], ["AWSManagedRulesKnownBadInputsRuleSet", "AWSManagedRulesKnownBadInputsRuleSet", "悪用が知られた入力のパターンを防ぐ"], ["AWSManagedRulesAmazonIpReputationList", "AWSManagedRulesAmazonIpReputationList", "悪意があると知られた IP アドレスからのリクエストを防ぐ"]] },
+        { k: "rate", t: "check", def: false, cl: "レートベースのルールを追加する", d: "同じ IP アドレスからのリクエストが、一定時間に多すぎるとき、それを止める（または数える）ルールです。総当たり攻撃や大量アクセスの軽減に使います。" },
+        { k: "limit", l: "レート制限（同じ IP から 5 分間に許すリクエスト数）", t: "num", req: true, def: "", ph: "例：1000", show: (v) => !!v.rate, d: "評価する時間の幅は、この練習では 5 分に固定です。", v: (x) => (!isInt(x) || +x < 1 ? "1 以上の整数で入れてください。" : "") },
+        { k: "ract", l: "アクション", t: "radio", def: "count", show: (v) => !!v.rate, opts: () => [["count", "カウント", "数えるだけで、止めません。ルールを試すときに使います。"], ["block", "ブロック", "上限を超えたリクエストを止めます。"]] },
+      ] },
+      { t: "確認", fields: [{ k: "sum", t: "info", html: (v) => `${esc(v.name)} ・ ${v.scope === "regional" ? "リージョン" : "CloudFront"} ・ デフォルト：${v.def === "allow" ? "許可" : "ブロック"}<br>マネージドルール：${esc(v.groups.join(", ") || "なし")}<br>レートベース：${v.rate ? `${esc(v.limit)} / 5 分（${v.ract === "block" ? "ブロック" : "カウント"}）` : "なし"}<br>関連付け：${esc(v.scope === "regional" ? v.assoc.join(", ") || "なし" : "なし")}` }] },
+    ],
+    done: (v) => { const a = { name: v.name.trim(), scope: v.scope, def: v.def, groups: [...v.groups], rate: v.rate ? { limit: String(v.limit).trim(), action: v.ract } : null, assoc: v.scope === "regional" ? [...v.assoc] : [] }; if (v.scope === "regional") a.r = S.region; S.waf.acls.push(a); return "Web ACL を作成しました"; } },
+  "ecache-create": { svc: "ecache", page: "ecache:clusters", title: "キャッシュを作成", submit: "キャッシュを作成",
+    steps: [
+      { t: "キャッシュの設定", fields: [
+        { k: "name", l: "名前", t: "text", req: true, def: "", ph: "例：orders-cache", v: (x) => (!/^[a-z][a-z0-9-]*$/.test(x) ? "小文字の英数字とハイフンで、英字から始めてください。" : S.ecache.clusters.some((c) => c.name === x) ? "同じ名前のキャッシュがあります。" : "") },
+        { k: "engine", l: "エンジン", t: "radio", req: true, def: "", opts: () => [["valkey", "Valkey", "Redis 互換のオープンソース。レプリカ・自動フェイルオーバー（Multi-AZ）・永続化が使えます。ポート 6379。"], ["redis", "Redis OSS", "レプリカ・自動フェイルオーバー（Multi-AZ）・永続化が使えます。ポート 6379。"], ["memcached", "Memcached", "単純で速いキャッシュ。レプリカや自動フェイルオーバーはありません。ポート 11211。"]] },
+        { k: "node", l: "ノードタイプ", t: "sel", def: "cache.t4g.micro", opts: () => [["cache.t4g.micro", "cache.t4g.micro（小さい・検証向け）"], ["cache.t4g.small", "cache.t4g.small"], ["cache.m7g.large", "cache.m7g.large（本番向け）"]] },
+      ] },
+      { t: "接続とアベイラビリティー", fields: [
+        { k: "vpc", l: "VPC", t: "sel", req: true, def: "", opts: () => [["", "（VPC を選択）"], ...vpcOpts()] },
+        { k: "subnets", l: "サブネット（サブネットグループ）", t: "multi", req: true, def: [], d: "キャッシュのノードを置くサブネットです。Multi-AZ にするには、2つ以上の AZ のサブネットを選びます。", opts: (v) => S.vpc.subnets.filter((s) => s.vpc === v.vpc).map((s) => [s.id, `${s.az} | ${nm(s)}`, `${s.cidr} ・ ${isPublicSubnet(S, s) ? "パブリック" : "プライベート"}`]),
+          v: (x, v) => (v.multiAz && new Set(x.map((id) => subOf(id)?.az)).size < 2 ? "Multi-AZ にするには、2つ以上の AZ のサブネットが必要です。" : "") },
+        { k: "sg", l: "セキュリティグループ", t: "sel", req: true, def: "", opts: (v) => [["", "（選択）"], ...sgOpts(v.vpc)] },
+        { k: "multiAz", t: "check", def: false, cl: "Multi-AZ（自動フェイルオーバー）を有効にする", d: "プライマリに障害が起きたとき、別の AZ のレプリカが引き継ぎます。Memcached では使えません。" },
+      ] },
+      { t: "セキュリティ", fields: [
+        { k: "encTransit", t: "check", def: false, cl: "転送中の暗号化（TLS）を有効にする", d: "アプリとキャッシュのあいだの通信を暗号化します。" },
+        { k: "encRest", t: "check", def: false, cl: "保存時の暗号化を有効にする", d: "キャッシュに保存されたデータを暗号化します。" },
+      ] },
+    ],
+    done: (v) => { S.ecache.clusters.push({ name: v.name.trim(), engine: v.engine, node: v.node, vpc: v.vpc, subnets: [...v.subnets], sg: v.sg, multiAz: v.engine !== "memcached" && !!v.multiAz, encTransit: !!v.encTransit, encRest: !!v.encRest, r: S.region }); return "キャッシュを作成しました"; } },
+  "trail-create": { svc: "trail", page: "trail:trails", title: "証跡を作成", submit: "証跡を作成",
+    steps: [{ t: "証跡の属性を選択", fields: [
+      { k: "name", l: "証跡名", t: "text", req: true, def: "", ph: "例：org-trail", v: (x) => (!/^[\w.-]{3,}$/.test(x) ? "3 文字以上の英数字・「_ . -」で入れてください。" : S.trail.trails.some((t) => t.name === x) ? "同じ名前の証跡があります。" : "") },
+      ...TRAIL_CFG,
+    ] }],
+    done: (v) => { S.trail.trails.push({ name: v.name.trim(), allr: !!v.allr, events: v.events, bucket: v.bucket, valid: !!v.valid, r: S.region }); return "証跡を作成しました"; } },
+  "trail-edit": { svc: "trail", page: "trail:trails", as: "trail-create", title: "証跡を編集", submit: "変更を保存",
+    init: (t) => ({ allr: t.allr, events: t.events, bucket: t.bucket, valid: t.valid }),
+    steps: [{ t: "証跡の設定", fields: TRAIL_CFG }],
+    done: (v, t) => { Object.assign(t, { allr: !!v.allr, events: v.events, bucket: v.bucket, valid: !!v.valid }); return "証跡を更新しました"; } },
+  "pcx-create": { svc: "vpc", page: "vpc:peerings", title: "ピアリング接続を作成", submit: "ピアリング接続を作成",
+    steps: [{ t: "ピアリング接続の設定", fields: [
+      { k: "name", l: "名前 - オプション", t: "text", def: "", ph: "例：app-to-db" },
+      { k: "req", l: "VPC ID（リクエスタ）", t: "sel", req: true, def: "", opts: () => [["", "（VPC を選択）"], ...vpcOpts()] },
+      { k: "acc", l: "VPC ID（アクセプタ）", t: "sel", req: true, def: "", d: "同じアカウント・同じリージョンの VPC を選びます。CIDR が重なる VPC とは、ピアリングできません。", opts: () => [["", "（VPC を選択）"], ...vpcOpts()],
+        v: (x, v) => { if (x === v.req) return "同じ VPC どうしは選べません。"; const a = vpcOf(x), b = vpcOf(v.req); if (a && b && cidrOverlap(a.cidr, b.cidr)) return `VPC の CIDR が重なっているため（${a.cidr} と ${b.cidr}）、ピアリング接続を作成できません。CIDR が重なる VPC 同士は、ピアリングできません。`; if (S.vpc.peerings.some((p) => (p.req === x && p.acc === v.req) || (p.req === v.req && p.acc === x))) return "この2つの VPC には、すでにピアリング接続があります。"; return ""; } },
+    ] }],
+    done: (v) => { S.vpc.peerings.push({ id: newId("pcx"), name: v.name.trim(), req: v.req, acc: v.acc, status: "pending-acceptance", r: S.region }); return "ピアリング接続を作成しました（承認するまで、通信できません）"; } },
+  "vol-attach": { svc: "ec2", page: "ec2:vols", title: "ボリュームのアタッチ", submit: "ボリュームのアタッチ",
+    steps: [{ t: "アタッチ先", fields: [
+      { k: "info", t: "info", html: (v, vol) => `ボリューム：<b>${esc(vol.id)}</b>（${esc(vol.az)}・${vol.enc ? "暗号化済み" : "暗号化なし"}）` },
+      { k: "inst", l: "インスタンス", t: "sel", req: true, def: "", d: "ボリュームと同じアベイラビリティーゾーンのインスタンスだけ、アタッチできます。", opts: () => [["", "（インスタンスを選択）"], ...reg(S.ec2.instances).map((i) => [i.id, `${i.name || i.id}（${subOf(i.subnet)?.az || "-"}）`])],
+        v: (x, v, vol) => { const i = S.ec2.instances.find((y) => y.id === x); if (i && subOf(i.subnet)?.az !== vol.az) return `ボリュームとインスタンスが、別のアベイラビリティーゾーンにあります（ボリューム：${vol.az}、インスタンス：${subOf(i.subnet)?.az || "-"}）。同じ AZ でないとアタッチできません。`; if (S.ec2.vols.some((y) => y !== vol && y.inst === x)) return "このインスタンスには、すでにデータ用のボリュームが付いています（デバイス名が重なります）。先に、そのボリュームをデタッチします。"; return ""; } },
+    ] }],
+    done: (v, vol) => { vol.inst = v.inst; return "ボリュームをアタッチしました"; } },
+  "snap-copy": { svc: "ec2", page: "ec2:snaps", title: "スナップショットのコピー", submit: "スナップショットのコピー",
+    steps: [{ t: "コピーの設定", fields: [
+      { k: "info", t: "info", html: (v, s) => `コピー元：<b>${esc(s.id)}</b>（${s.enc === undefined ? "暗号化の情報なし" : s.enc ? "暗号化済み" : "暗号化なし"}）` },
+      { k: "enc", t: "check", def: false, cl: "暗号化する", d: "暗号化なしのスナップショットも、コピーのときに暗号化できます。暗号化済みのスナップショットのコピーは、必ず暗号化されます。" },
+      { k: "kms", l: "KMS キー", t: "sel", def: "aws/ebs", show: (v) => !!v.enc, opts: () => [["aws/ebs", "aws/ebs（AWS 管理のキー）"], ...reg(S.kms.keys).map((k) => [k.id, k.alias])] },
+    ] }],
+    done: (v, s) => { S.ec2.snaps.push({ id: newId("snap"), desc: `Copied from ${s.id}`, vol: s.vol, volGone: s.volGone, days: 0, enc: !!s.enc || !!v.enc, size: s.size || 100, r: S.region }); return "スナップショットをコピーしました"; } },
+  "snap-vol": { svc: "ec2", page: "ec2:snaps", title: "ボリュームを作成", submit: "ボリュームを作成",
+    steps: [{ t: "ボリュームの設定", fields: [
+      { k: "info", t: "info", html: (v, s) => `スナップショット：<b>${esc(s.id)}</b>（${s.enc === undefined ? "暗号化の情報なし" : s.enc ? "暗号化済み" : "暗号化なし"}）` },
+      { k: "name", l: "名前 - オプション", t: "text", def: "", ph: "例：db-1-data-enc" },
+      { k: "az", l: "アベイラビリティーゾーン", t: "sel", req: true, def: "", d: "アタッチするインスタンスと、同じ AZ にします。", opts: () => [["", "（AZ を選択）"], ...AZS[S.region].map((a) => [a, a])] },
+      { k: "enc", t: "check", def: false, show: (v, s) => true, cl: "暗号化する", d: "暗号化済みのスナップショットから作るボリュームは、自動で暗号化されます。暗号化なしのスナップショットから作るときは、ここで暗号化を選べます。" },
+    ] }],
+    done: (v, s) => { S.ec2.vols.push({ id: newId("vol"), name: v.name.trim(), size: s.size || 100, az: v.az, enc: !!s.enc || !!v.enc, kms: "", inst: "", lin: s.vol, r: S.region }); return "ボリュームを作成しました"; } },
+  "s3-presign": { svc: "s3", page: "s3:buckets", title: "署名付き URL の設定を編集", submit: "保存",
+    init: (b) => ({ role: b.presign.role, exp: b.presign.exp }),
+    steps: [{ t: "URL の発行", fields: [
+      { k: "role", l: "URL を発行するロール", t: "sel", req: true, def: "", d: "署名付き URL は、署名したロールの権限で使われます。", opts: () => [["", "（ロールを選択）"], ...S.iam.roles.map((r) => [r.name, `${r.name}（${r.policies.join(", ") || "ポリシーなし"}）`])] },
+      { k: "exp", l: "URL の有効期限（分）", t: "num", req: true, def: "", ph: "例：60", d: "この時間を過ぎると、URL は使えなくなります。", v: (x) => (!isInt(x) || +x < 1 ? "1 以上の整数で入れてください。" : "") },
+    ] }],
+    done: (v, b) => { b.presign.role = v.role; b.presign.exp = String(v.exp).trim(); return "署名付き URL の設定を保存しました"; } },
+  "cpol-create": { svc: "iam", page: "iam:cpols", title: "ポリシーを作成", submit: "ポリシーを作成",
+    steps: [{ t: "ポリシーエディタ", fields: [
+      { k: "name", l: "ポリシー名", t: "text", req: true, def: "", ph: "例：invoice-table-write", v: (x) => (!/^[\w+=,.@-]+$/.test(x) ? "ポリシー名に使えない文字が入っています。" : S.iam.pols.some((p) => p.name === x) || POLICIES.some((p) => p[0] === x) ? "同じ名前のポリシーがあります。" : "") },
+      { k: "desc", l: "説明 - オプション", t: "text", def: "" },
+      polGrid(),
+    ] }],
+    done: (v) => { S.iam.pols.push({ name: v.name.trim(), desc: v.desc.trim(), st: v.st.map((x) => ({ eff: x.eff, act: x.act, res: x.res })) }); return "ポリシーを作成しました"; } },
+  "cpol-edit": { svc: "iam", page: "iam:cpols", title: "ポリシーを編集", submit: "変更を保存",
+    init: (p) => ({ st: p.st.map((x) => ({ ...x })) }),
+    steps: [{ t: "ポリシーエディタ", fields: [{ k: "info", t: "info", html: (v, p) => `ポリシー：<b>${esc(p.name)}</b>。行を足したり消したりして、許可する操作とリソースを決めます。` }, polGrid()] }],
+    done: (v, p) => { p.st = v.st.map((x) => ({ eff: x.eff, act: x.act, res: x.res })); return "ポリシーを保存しました"; } },
+  "ddb-edit": { svc: "ddb", page: "ddb:tables", title: "テーブルの設定を編集", submit: "変更を保存",
+    init: (t) => ({ mode: t.mode, rcu: t.rcu || "5", wcu: t.wcu || "5", pitr: !!t.pitr }),
+    steps: [{ t: "容量とバックアップ", fields: [
+      { k: "info", t: "info", html: (v, t) => `テーブル：<b>${esc(t.name)}</b>。テーブルを作り直さなくても、設定を変えられます。` },
+      { k: "mode", l: "キャパシティーモード", t: "radio", req: true, def: "", opts: () => [["ondemand", "オンデマンド", "読み書きの量に合わせて自動で拡張し、使った分だけ課金。アクセスが予測しにくいときに向きます。"], ["provisioned", "プロビジョンド", "読み書きの容量を事前に決めます。アクセスが安定していて予測できるときに向きます。"]] },
+      { k: "rcu", l: "読み取りキャパシティーユニット", t: "num", def: "5", show: (v) => v.mode === "provisioned" },
+      { k: "wcu", l: "書き込みキャパシティーユニット", t: "num", def: "5", show: (v) => v.mode === "provisioned" },
+      { k: "pitr", t: "check", def: false, cl: "ポイントインタイムリカバリ（PITR）を有効にする", d: "誤った書き込みや削除に備え、過去の任意の時点（直近の一定期間）に、テーブルを復元できます。" },
+    ] }],
+    done: (v, t) => { t.mode = v.mode; if (v.mode === "provisioned") { t.rcu = String(v.rcu); t.wcu = String(v.wcu); } t.pitr = !!v.pitr; return "テーブルの設定を更新しました"; } },
+  "ec2-tags": { svc: "ec2", page: "ec2:instances", title: "タグを管理", submit: "タグを保存",
+    steps: [{ t: "タグ", fields: [
+      { k: "info", t: "info", html: (v, i) => `インスタンス：<b>${esc(i.name || i.id)}</b>。今のタグ：${esc(Object.entries(i.tags || {}).map(([k, x]) => `${k} = ${x}`).join(", ") || "なし")}` },
+      { k: "key", l: "キー", t: "text", req: true, def: "env", ph: "例：env", v: (x) => (!/^[\w.:/=+@-]+$/.test(x) ? "タグのキーに使えない文字が入っています。" : "") },
+      { k: "value", l: "値", t: "text", req: true, def: "", ph: "例：dev" },
+    ] }],
+    done: (v, i) => { i.tags = { ...(i.tags || {}), [v.key.trim()]: v.value.trim() }; return "タグを保存しました"; } },
+});
 
 /* ---------- フォームの開閉・入力・検証 ---------- */
 const allFields = (form) => form.steps.flatMap((s) => s.fields);

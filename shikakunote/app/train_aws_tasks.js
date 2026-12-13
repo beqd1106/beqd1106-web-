@@ -34,10 +34,10 @@ export function cidrOverlap(x, y) {
 export function emptyState() {
   return {
     region: TOKYO,
-    iam: { roles: [] },
-    vpc: { vpcs: [], subnets: [], igws: [], rtbs: [], nats: [], eips: [], sgs: [], endpoints: [] },
+    iam: { roles: [], pols: [] },
+    vpc: { vpcs: [], subnets: [], igws: [], rtbs: [], nats: [], eips: [], sgs: [], endpoints: [], peerings: [] },
     s3: { buckets: [] },
-    ec2: { lts: [], instances: [], tgs: [], lbs: [], asgs: [], snaps: [] },
+    ec2: { lts: [], instances: [], tgs: [], lbs: [], asgs: [], snaps: [], vols: [] },
     rds: { dbs: [], groups: [] },
     sns: { topics: [], subs: [] },
     cw: { alarms: [] },
@@ -51,6 +51,10 @@ export function emptyState() {
     r53: { zones: [], hcs: [] },
     cf: { dists: [] },
     orgs: { accts: [], ous: [], scps: [] },
+    secrets: { items: [] },
+    waf: { acls: [] },
+    ecache: { clusters: [] },
+    trail: { trails: [] },
     budgets: [],
     touched: false,
   };
@@ -110,6 +114,12 @@ export function natOk(S, subnetId) {
 }
 export const fnNetOk = (S, fn) => fn.subnets.every((id) => natOk(S, id));
 export function fnLog(S, fn) {
+  if (fn.writes) {
+    const arn = ddbArn(fn.writes);
+    return roleAllows(S, fn.role, "dynamodb:PutItem", arn)
+      ? `START RequestId: 5d2e-example\nPutItem に成功しました（テーブル ${fn.writes}）。正常に終了しました。\nEND RequestId: 5d2e-example`
+      : `START RequestId: 5d2e-example\nAccessDeniedException: User: arn:aws:sts::123456789012:assumed-role/${fn.role}/${fn.name} is not authorized to perform: dynamodb:PutItem on resource: ${arn} because no identity-based policy allows the dynamodb:PutItem action\nEND RequestId: 5d2e-example`;
+  }
   if (!fn.ext) return "（ログはまだありません）";
   const t = `${Number(fn.timeout)}.00`;
   if (!fnNetOk(S, fn) || Number(fn.timeout) < fn.ext) return `START RequestId: 8c1f-example\nTask timed out after ${t} seconds\nEND RequestId: 8c1f-example`;
@@ -137,6 +147,50 @@ export function cfStatus(S, d) {
   return oacOk || pubOk ? { ok: true, code: "200 OK" } : { ok: false, code: "403 Forbidden（AccessDenied）" };
 }
 export const backupTargets = (S, plan) => (plan.assign ? S.ec2.instances.filter((i) => (i.tags || {})[plan.assign.k] === plan.assign.v) : []);
+
+/* ---------- 第2弾（お題31〜42）で使う判定の道具 ---------- */
+export const ddbArn = (t) => `arn:aws:dynamodb:${TOKYO}:123456789012:table/${t}`;
+// AWS 管理ポリシー（練習用に、効果だけを簡単に写したもの）
+export const MANAGED_ST = {
+  AdministratorAccess: [{ eff: "Allow", act: "*", res: "*" }],
+  PowerUserAccess: [{ eff: "Allow", act: "*", res: "*" }],
+  AmazonS3FullAccess: [{ eff: "Allow", act: "s3:*", res: "*" }],
+  AmazonS3ReadOnlyAccess: [{ eff: "Allow", act: "s3:Get*", res: "*" }, { eff: "Allow", act: "s3:List*", res: "*" }],
+  AmazonDynamoDBFullAccess: [{ eff: "Allow", act: "dynamodb:*", res: "*" }],
+  AmazonDynamoDBReadOnlyAccess: [{ eff: "Allow", act: "dynamodb:Get*", res: "*" }, { eff: "Allow", act: "dynamodb:Query", res: "*" }, { eff: "Allow", act: "dynamodb:Scan", res: "*" }],
+  "orders-table-rw": [{ eff: "Allow", act: "dynamodb:GetItem", res: ddbArn("orders") }, { eff: "Allow", act: "dynamodb:PutItem", res: ddbArn("orders") }],
+};
+export function roleStatements(S, name) {
+  const r = S.iam.roles.find((x) => x.name === name); if (!r) return [];
+  return r.policies.flatMap((p) => { const c = (S.iam.pols || []).find((x) => x.name === p); return c ? c.st : (MANAGED_ST[p] || []); });
+}
+const actHit = (pat, a) => pat === "*" || pat === a || (pat.endsWith("*") && a.startsWith(pat.slice(0, -1)));
+// ロールが、ある操作をあるリソースに対して許可されているか（明示的な Deny は常に勝つ）
+export function roleAllows(S, name, act, res) {
+  const st = roleStatements(S, name); const m = (x) => actHit(x.act, act) && (x.res === "*" || x.res === res);
+  return !st.some((x) => x.eff === "Deny" && m(x)) && st.some((x) => x.eff === "Allow" && m(x));
+}
+// プライベートサブネットから S3 への通信の経路："endpoint"（ゲートウェイ型エンドポイント）/ "nat" / "none"
+export function s3Path(S, subnet) {
+  const rt = effRtb(S, subnet); if (!rt) return "none";
+  if (rt.routes.some((r) => r.target.startsWith("vpce-") && S.vpc.endpoints.some((e) => e.id === r.target && e.kind === "gateway" && e.svcName.endsWith(".s3")))) return "endpoint";
+  return natOk(S, subnet.id) ? "nat" : "none";
+}
+// VPC ピアリング：送信元サブネットのルートテーブルに、相手の CIDR 宛てでピアリング接続を向く経路があるか
+export const peerRouteOk = (S, from, to, p) => p.status === "active" && !!effRtb(S, from)?.routes.some((r) => r.target === p.id && cidrContains(r.dest, to.cidr));
+export function peerPairs(S, p) {
+  const priv = (id) => { const l = S.vpc.subnets.filter((s) => s.vpc === id); const x = l.filter((s) => !isPublicSubnet(S, s)); return x.length ? x : l; };
+  return priv(p.req).flatMap((a) => priv(p.acc).map((b) => ({ a, b, fwd: peerRouteOk(S, a, b, p), back: peerRouteOk(S, b, a, p) })));
+}
+// SQS：可視性タイムアウトが処理時間以下だと、処理中のメッセージがほかのコンシューマーに見えて二重に処理される
+export const sqsDup = (q) => (q.proc && Number(q.vt) <= q.proc ? 12 : 0);
+// S3 の署名付き URL を、利用者が開いたときの結果（期限切れが先に判定され、そのあと署名したロールの権限で判定される）
+export function presignResult(S, b) {
+  const p = b.presign; if (!p) return null;
+  if (Number(p.exp) < Number(p.after)) return { ok: false, code: "403 Forbidden（Request has expired：URL の有効期限が切れています）" };
+  if (!roleAllows(S, p.role, "s3:GetObject", `arn:aws:s3:::${b.name}/*`)) return { ok: false, code: "403 Forbidden（AccessDenied：URL を発行したロールに s3:GetObject の権限がありません）" };
+  return { ok: true, code: "200 OK（ファイルをダウンロードできます）" };
+}
 
 /* ---------- 下準備（前のお題までにできている、という想定のリソース） ---------- */
 function baseNet(S, { twoAz = false, nat = false } = {}) {
@@ -174,6 +228,7 @@ const sqsArn = (name) => `arn:aws:sqs:${TOKYO}:123456789012:${name}`;
 const addQueue = (S, name, o = {}) => { const q = { name, type: o.type || "standard", vt: o.vt || "30", wait: o.wait || "0", dlq: o.dlq || "", maxr: o.maxr || "", arn: sqsArn(name), allow: [], r: TOKYO }; S.sqs.queues.push(q); return q; };
 const BROAD_POL = ["AdministratorAccess", "PowerUserAccess", "AmazonS3FullAccess", "AmazonEC2FullAccess", "AmazonDynamoDBFullAccess"];
 const openAny = (sg) => !!sg && sg.inb.some((r) => ruleCidr(r.src) === "0.0.0.0/0");
+const isEmailLike = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || "").trim());
 const cfOf = (S, id) => S.cf.dists.find((d) => d.id === id);
 
 /* ---------- お題 ---------- */
@@ -1049,6 +1104,392 @@ export const TASKS = [
         C(!!s?.repl && s.repl.dest === "orders-osaka-xyz", "orders-tokyo-xyz から orders-osaka-xyz へのレプリケーションルールがある", "l-rs5", "レプリケーションルールがありません。コピー元のバケットに、コピー先と対象を決めたルールを作ります。", "orders-tokyo-xyz を選び「レプリケーションルールを作成」。送信先に orders-osaka-xyz。", bT("dest", "s3-repl")),
         C(!!s?.repl && !!d && d.r !== s.r, "コピー先が別のリージョンにある（クロスリージョン）", "l-rs5", "同じリージョン内のコピー（SRR）は、リージョン全体の障害には備えられません。別のリージョンのバケットを送信先にします（CRR）。", "送信先に、大阪リージョンのバケット orders-osaka-xyz を選びます。", bT("dest", "s3-repl")),
         C(!!d?.bpa, "コピー先も非公開（ブロックパブリックアクセス ON）", "l-sc5", "コピー先のバケットを、公開の設定にしてしまうと、コピーしたデータが公開されます。コピー元と同じ水準で守ります。", "orders-osaka-xyz のブロックパブリックアクセスは、ON のままにします。", d ? [`[data-form="s3-bpa"] [data-f="bpa"]`, `[data-do="s3-bpa"][data-for="${d.name}"]`, `.aw-row[data-id="${d.name}"]`, `[data-page="s3:buckets"]`, `[data-svc="s3"]`] : []),
+      ];
+    },
+  },
+  /* 31 --------------------------------------------------------------- */
+  {
+    id: "a31", cat: "ネットワーク", level: "実務", type: "build",
+    practice: "プライベートサブネットのサーバーが S3 に大きなファイルを出し入れすると、NAT ゲートウェイ経由では処理したデータ量ぶんの費用がかさみ、通信もインターネット側を回ります。S3・DynamoDB 向けにはゲートウェイ型エンドポイントを付けるのが定番の最適化です。",
+    points: ["ゲートウェイ型エンドポイントは S3 と DynamoDB だけ。ルートテーブルに経路（プレフィックスリスト宛て）が追加される", "通信は AWS のネットワークの中だけを通る（インターネットにも NAT にも出ない）", "セキュリティグループは付かない。細かい制御はエンドポイントポリシーとバケットポリシー（aws:SourceVpce）で行う", "インターフェイス型（PrivateLink）は ENI を作り、オンプレミスやほかの VPC からも届く。S3 では両方の型が選べる", "付けたルートテーブルのサブネットにしか効かない。0.0.0.0/0 → NAT は、S3 以外の通信のために残す"],
+    svc: ["vpc"], app: "VPC", title: "S3 へはゲートウェイ型エンドポイントで（NAT を通さない）",
+    goal: "プライベートサブネット private-a のアプリが S3 を使うとき、NAT ゲートウェイを通らず AWS 内のネットワークだけで届くようにします。",
+    req: ["エンドポイント：サービス com.amazonaws.ap-northeast-1.s3 の「ゲートウェイ型」を app-vpc に作る", "ルートテーブル private-rt に関連付ける（public-rt ではなく、private-a が使うほう）", "private-a から S3 への通信の経路が、NAT ではなくエンドポイントになる", "0.0.0.0/0 → NAT ゲートウェイ の経路は残す（OS の更新など、S3 以外の通信のため）", "private-a をプライベートのままにする（インターネットゲートウェイへの直接の経路を入れない）"],
+    steps: ["VPC → エンドポイント →「エンドポイントを作成」", "サービスで S3 の Gateway を選び、VPC と ルートテーブルを選ぶ", "ルートテーブル private-rt を開き、経路が1行増えたことを確かめる", "上の「採点する」を押す"],
+    note: "app-vpc・private-a（アプリ app-1 がいる）・NAT ゲートウェイ・バケット app-assets-xyz は作ってあります。サブネットの詳細に「S3 への通信の経路」が出るので、作る前後で見比べます。",
+    lessons: ["l-sc3", "l-pf5", "l-co4"],
+    seed: () => {
+      const S = emptyState(); const { v, pr } = baseNet(S, { nat: true });
+      const app = sgAdd(S, "sg-0app1111", "app-sg", v.id, [sgRule("HTTPS", "443", { kind: "any" })]);
+      addInst(S, { id: "i-0app1a2b3c", name: "app-1", subnet: pr.id, sg: app.id }); addBucket(S, "app-assets-xyz");
+      return S;
+    },
+    checks: (S) => {
+      const v = S.vpc.vpcs.find((x) => x.name === "app-vpc"); const priv = S.vpc.rtbs.find((t) => t.name === "private-rt"); const pr = byName(S.vpc.subnets, "private-a");
+      const eps = S.vpc.endpoints.filter((e) => e.vpc === v?.id && e.svcName.endsWith(".s3")); const gw = eps.find((e) => e.kind === "gateway");
+      const eT = (f) => T.form("vpce-create", f, "vpc:endpoints", "vpc:endpoints", "vpc");
+      const eDel = gw && !gw.rtbs.includes(priv?.id) ? [`[data-do="delete"][data-for="${gw.id}"]`, `.aw-row[data-id="${gw.id}"]`, `[data-page="vpc:endpoints"]`, `[data-svc="vpc"]`] : eT("rtbs");
+      return [
+        C(!!gw, "S3 向けの「ゲートウェイ型」エンドポイントが app-vpc にある", "l-pf5", "ゲートウェイ型エンドポイントがありません。S3 には、ゲートウェイ型（ルートテーブルに経路を足す）とインターフェイス型（ENI を作る）があります。インターフェイス型は、オンプレミスなど VPC の外から S3 に届かせたいときに使い、VPC 内のアプリだけが使うなら、ゲートウェイ型でよく、設定も軽く済みます。", "VPC → エンドポイント →「エンドポイントを作成」。サービスは com.amazonaws.ap-northeast-1.s3 の Gateway、VPC は app-vpc。", eT("svc")),
+        C(!!gw && !!priv && gw.rtbs.includes(priv.id), "エンドポイントが private-rt に関連付いている", "l-sc3", "ゲートウェイ型エンドポイントは、関連付けたルートテーブルにだけ経路が入ります。private-a が使っているのは private-rt なので、ここに付けないと、private-a の S3 への通信は NAT のままです。関連付けは後から変えられないので、削除して作り直します。", "作成画面の「ルートテーブル」で private-rt にチェックします。", eDel),
+        C(!!pr && s3Path(S, pr) === "endpoint", "private-a から S3 への通信が、NAT ではなくエンドポイントを通る", "l-co4", "サブネットの詳細の「S3 への通信の経路」が、まだ NAT 経由です。ルートテーブルに「S3 宛て → エンドポイント」の経路があると、0.0.0.0/0 → NAT より具体的な経路が優先され、S3 への通信だけがエンドポイントを通ります（NAT で処理するデータ量も減ります）。", "サブネット private-a の詳細で「S3 への通信の経路」を確かめます。", [`.aw-row[data-id="${pr?.id}"]`, `[data-page="vpc:subnets"]`, `[data-svc="vpc"]`]),
+        C(!!pr && natOk(S, pr.id), "0.0.0.0/0 → NAT ゲートウェイの経路が残っている", "l-sc3", "エンドポイントが通すのは S3 宛ての通信だけです。OS の更新や外部の API など、ほかの通信はこれまでどおり NAT を通るので、この経路は消さずに残します。", "private-rt の 0.0.0.0/0 は、そのまま NAT ゲートウェイにします。", T.act("rtb-routes", "routes", "rtb-routes", priv?.id, "vpc:rtbs", "vpc")),
+        C(!!pr && !isPublicSubnet(S, pr), "private-a がプライベートのまま", "l-sc3", "「S3 に届かないから」とインターネットゲートウェイに向けると、プライベートではなくなります。S3 へはエンドポイントで届くので、公開する必要はありません。", "private-a の経路に、インターネットゲートウェイを入れません。", T.act("rtb-routes", "routes", "rtb-routes", priv?.id, "vpc:rtbs", "vpc")),
+      ];
+    },
+  },
+  /* 32 --------------------------------------------------------------- */
+  {
+    id: "a32", cat: "セキュリティ", level: "実務", type: "build",
+    practice: "DB のパスワードをコードや設定ファイルに書くと、漏れたときの影響が大きく、変えるのも大変です。Secrets Manager に入れて、アプリは実行時に取りに行き、パスワードは自動で定期的に入れ替えます。",
+    points: ["Secrets Manager：自動ローテーションを標準で持つ（RDS などには AWS 側の仕組みが用意されている）。有料", "Systems Manager Parameter Store：設定値や SecureString を安く保存できる。標準では自動ローテーションはない", "アプリには「シークレットの名前」と「読む権限（secretsmanager:GetSecretValue）」だけを渡し、パスワード自体は持たせない", "ローテーション用の関数が、DB と Secrets Manager の両方に届くネットワークが必要", "暗号化には KMS を使う（既定のキー、または自分のキー）"],
+    svc: ["secrets", "rds"], app: "Secrets Manager", title: "Secrets Manager に DB の認証情報を入れて自動ローテーション",
+    goal: "RDS（orders-db）の認証情報を Secrets Manager に保管し、パスワードが定期的に自動で入れ替わるようにします。",
+    req: ["シークレットのタイプ：RDS データベースの認証情報、データベース orders-db、ユーザー名 app_admin（パスワードは AWS が自動で生成）", "シークレット名：prod/orders/db", "自動ローテーションを有効にする", "ローテーションの間隔：30 日ごと"],
+    steps: ["Secrets Manager →「新しいシークレットを保存する」", "ステップ1：タイプとユーザー名、データベースを選ぶ", "ステップ2：シークレット名を入れる", "ステップ3：自動ローテーションを有効にして、間隔を入れる", "上の「採点する」を押す"],
+    note: "RDS の orders-db（プライベートサブネット・非公開）は作ってあります。パスワードの入力欄はありません（この練習では扱いません）。ローテーションの関数は、AWS が自動で作ります。",
+    lessons: ["l-sc5", "l-rs6"],
+    seed: () => {
+      const S = emptyState(); const { v, pr, prc } = baseNet(S, { twoAz: true });
+      S.rds.groups.push({ name: "app-db-subnets", vpc: v.id, subnets: [pr.id, prc.id], r: TOKYO });
+      const db = sgAdd(S, "sg-0db45678", "db-sg", v.id, [sgRule("MYSQL/Aurora", "3306", { kind: "cidr", v: "10.0.0.0/16" })]);
+      S.rds.dbs.push({ id: "orders-db", engine: "MySQL", tmpl: "prod", depl: "multi-inst", cls: "db.m7g.large", vpc: v.id, group: "app-db-subnets", pub: false, sg: db.id, backup: 7, replicaOf: null, r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const s = S.secrets.items.find((x) => x.name === "prod/orders/db"); const sT = (f) => T.form("secret-create", f, "secrets:list", "secrets:list", "secrets");
+      const rT = s ? T.act("secret-rot", "rot", "secret-rot", s.name, "secrets:list", "secrets") : sT("rot");
+      return [
+        C(!!s && s.type === "rds", "シークレット prod/orders/db（RDS データベースの認証情報）がある", "l-sc5", "シークレットがないか、名前・タイプが要件と違います。「RDS データベースの認証情報」を選ぶと、ユーザー名とパスワードを、DB と組にして管理でき、ローテーションの仕組みも使えます。", "Secrets Manager →「新しいシークレットを保存する」。タイプは「RDS データベースの認証情報」、名前は prod/orders/db。", sT("type")),
+        C(!!s && s.db === "orders-db" && s.user.trim() === "app_admin", "データベース orders-db・ユーザー名 app_admin に結び付いている", "l-sc5", "ローテーションは、結び付いた DB のパスワードを実際に変えます。DB とユーザー名が違うと、別の DB を書き換えてしまいます。", "ステップ1でユーザー名に app_admin、データベースに orders-db を選びます。", sT("db")),
+        C(!!s?.rot, "自動ローテーションが有効", "l-sc5", "自動ローテーションがオフだと、パスワードは自分で変えない限り、ずっと同じです。長く使うほど漏れたときの被害が大きくなるので、定期的に自動で入れ替えます。これが Parameter Store にない、Secrets Manager の大きな特長です。", "ステップ3の「自動ローテーションを有効にする」にチェックします（作成後は「ローテーションを編集」）。", rT),
+        C(!!s?.rot && Number(s.days) === 30, "ローテーションの間隔が 30 日", "l-sc5", "要件は 30 日ごとです。間隔が長いほど、同じパスワードを使い続ける期間が長くなります（ただし、短すぎるとアプリ側の切り替えの負担が増えます）。", "ローテーションの間隔に 30 を入れます。", rT),
+      ];
+    },
+  },
+  /* 33 --------------------------------------------------------------- */
+  {
+    id: "a33", cat: "セキュリティ", level: "試験", type: "build",
+    practice: "公開している Web アプリには、SQL インジェクションなどの定番の攻撃や、1つの IP からの大量アクセスが来ます。ALB の前に AWS WAF を付けると、アプリを直さなくても、入口で止められます。",
+    points: ["AWS WAF は、ALB・API Gateway（REST）・CloudFront などに関連付ける。レイヤー7（HTTP の中身）で判定する", "マネージドルールグループ（AWS が更新する）：SQL インジェクション、一般的な脅威、既知の悪い入力、悪意ある IP など", "レートベースのルール：同じ IP からの一定時間のリクエスト数が多すぎたらブロック（総当たりや DoS の軽減）", "デフォルトアクションは「許可」にして、ルールに当たったものだけ止める（「ブロック」にすると、正常なリクエストまで止まる）", "CloudFront に付ける Web ACL は「CloudFront（グローバル）」で作る。ALB には「リージョン」。ネットワークの攻撃（DDoS）は Shield、IP やポートの許可は セキュリティグループ・ネットワーク ACL"],
+    svc: ["waf", "ec2"], app: "WAF & Shield", title: "ALB に AWS WAF（SQL インジェクション対策・レート制限）",
+    goal: "公開 ALB（web-alb）の前に Web ACL を付けて、SQL インジェクションと、同じ IP からの大量アクセスを止めます。",
+    req: ["Web ACL：名前 web-acl、スコープ「リージョン（ALB など）」、東京リージョン", "デフォルトアクション：許可（Allow）", "マネージドルールグループ AWSManagedRulesSQLiRuleSet を追加する", "レートベースのルール：同じ IP から 5 分間に 1000 リクエストを超えたら、ブロック", "ALB web-alb に関連付ける"],
+    steps: ["WAF & Shield → Web ACL →「Web ACL を作成」", "ステップ1：名前・スコープ・デフォルトアクション・関連付ける ALB", "ステップ2：マネージドルールグループとレートベースのルールを追加", "上の「採点する」を押す"],
+    note: "公開 ALB の web-alb は作ってあります。ルールを追加しただけでは何も守られず、ALB に関連付けて初めて効きます。",
+    lessons: ["l-sc4", "l-pf4"],
+    seed: () => {
+      const S = emptyState(); const { v, pa, pc } = baseNet(S, { twoAz: true });
+      const alb = sgAdd(S, "sg-0alb5678", "alb-sg", v.id, [sgRule("HTTPS", "443", { kind: "any" })]);
+      S.ec2.tgs.push({ name: "web-tg", ttype: "instance", proto: "HTTP", port: "80", vpc: v.id, hc: "/", targets: [], r: TOKYO });
+      S.ec2.lbs.push({ name: "web-alb", type: "application", scheme: "internet-facing", vpc: v.id, map: { "ap-northeast-1a": pa.id, "ap-northeast-1c": pc.id }, sg: alb.id, listeners: [{ proto: "HTTP", port: "80", tg: "web-tg" }], r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const a = S.waf.acls.find((x) => x.name === "web-acl"); const wT = (f) => T.form("waf-create", f, "waf:acls", "waf:acls", "waf");
+      const del = a ? [`[data-do="delete"][data-for="${a.name}"]`, `.aw-row[data-id="${a.name}"]`, `[data-page="waf:acls"]`, `[data-svc="waf"]`] : null;
+      return [
+        C(!!a && a.scope === "regional", "Web ACL web-acl が「リージョン」スコープで作られている", "l-sc4", "Web ACL がないか、スコープが違います。ALB に付けるのは「リージョン」用です。「CloudFront（グローバル）」用の Web ACL は、CloudFront のディストリビューションにだけ付けられ、ALB には付けられません。作り直すには、削除してもう一度作成します。", "Web ACL →「Web ACL を作成」。名前 web-acl、スコープは「リージョン（ALB など）」。", a && a.scope !== "regional" ? del : wT("scope")),
+        C(!!a && a.groups.includes("AWSManagedRulesSQLiRuleSet"), "SQL インジェクション対策のマネージドルールグループが入っている", "l-sc4", "SQL インジェクションを止めるルールがありません。マネージドルールグループは、AWS が最新の攻撃パターンに合わせて更新してくれるので、自分でパターンを書かずに済みます。一般的な脅威向けの Core ルールセットなどとは別のグループです。", "ステップ2で、AWSManagedRulesSQLiRuleSet にチェックします。", a ? del : wT("groups")),
+        C(!!a?.rate && Number(a.rate.limit) === 1000 && a.rate.action === "block", "レートベースのルール：1000 リクエスト（5 分）を超えたらブロック", "l-sc4", "レートベースのルールがないか、しきい値・アクションが要件と違います。「カウント」は数えるだけで止めません。ブロックにして初めて、大量アクセスを止められます。", "ステップ2の「レートベースのルールを追加する」にチェックし、上限 1000、アクションはブロックにします。", a ? del : wT("rate")),
+        C(a?.def === "allow", "デフォルトアクションが「許可（Allow）」", "l-sc4", "デフォルトアクションは、どのルールにも当たらなかったリクエストの扱いです。「ブロック」にすると、正常な利用者のリクエストまで全部止まります。止めたいものをルールで指定して、残りは許可します。", "ステップ1のデフォルトアクションで「許可」を選びます。", a ? del : wT("def")),
+        C(!!a && a.assoc.includes("web-alb"), "ALB web-alb に関連付けている", "l-sc4", "Web ACL を作っただけでは、ALB を守りません。リソースに関連付けて、初めて ALB に届くリクエストが判定されます。", "ステップ1の「関連付けるリソース」で web-alb にチェックします。", a ? del : wT("assoc")),
+      ];
+    },
+  },
+  /* 34 --------------------------------------------------------------- */
+  {
+    id: "a34", cat: "データベース", level: "実務", type: "build",
+    practice: "キャンペーンやセールで、書き込みがふだんの何倍にも急に増えるテーブルは、容量を事前に決めるとスロットリング（拒否）されるか、余らせて無駄にするかのどちらかになりがちです。「予測できない急増にはオンデマンド」が定番です。",
+    points: ["オンデマンド：読み書きの量に合わせて自動で拡張し、使った分だけ課金。急増・予測不能なアクセス向け", "プロビジョンド：容量を事前に決める。安定して予測できるアクセス向け（Auto Scaling や、予約で費用を抑えられる）", "モードは、あとから切り替えられる。テーブルの作り直しは要らず、データも残る", "ポイントインタイムリカバリ（PITR）：誤った書き込み・削除から、過去の任意の時点（直近の一定期間）へ復元。復元は新しいテーブルとして作られる", "PITR（連続バックアップ）と、オンデマンドバックアップ（スナップショット）は別。長期保管は AWS Backup も使う"],
+    svc: ["ddb"], app: "DynamoDB", title: "DynamoDB の容量モード選びとポイントインタイムリカバリ",
+    goal: "キャンペーンで書き込みが急増するテーブルをオンデマンドにして、誤削除に備えて復元できるようにします。安定して読むだけのマスターは、そのまま変えません。",
+    req: ["テーブル campaign-entries：容量モードをオンデマンドに変更、PITR を有効にする", "テーブルを作り直さない（すでにデータが入っています）", "テーブル country-master（読み取りが安定している参照用マスター）は、プロビジョンドのまま変えない"],
+    steps: ["DynamoDB → テーブル → campaign-entries を選ぶ", "「設定を編集」で、容量モードと PITR を変える", "country-master は触らず、状態を見比べる", "上の「採点する」を押す"],
+    note: "どちらのテーブルも、今はプロビジョンド（読み取り 5・書き込み 5）です。campaign-entries は、先週のキャンペーンの急増で書き込みが拒否される（スロットリング）ことがありました。",
+    lessons: ["l-pf3", "l-rs6"],
+    seed: () => {
+      const S = emptyState();
+      S.ddb.tables.push({ name: "campaign-entries", pk: "entryId", pkt: "S", sk: "", mode: "provisioned", rcu: "5", wcu: "5", pitr: false, uid: "orig-ce", spiky: true, r: TOKYO });
+      S.ddb.tables.push({ name: "country-master", pk: "code", pkt: "S", sk: "", mode: "provisioned", rcu: "5", wcu: "1", pitr: false, uid: "orig-cm", r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const t = S.ddb.tables.find((x) => x.name === "campaign-entries"), m = S.ddb.tables.find((x) => x.name === "country-master");
+      const dT = (f) => T.act("ddb-edit", f, "ddb-edit", "campaign-entries", "ddb:tables", "ddb");
+      return [
+        C(t?.mode === "ondemand", "campaign-entries の容量モードがオンデマンド", "l-pf3", "プロビジョンドは、決めた容量を超えると書き込みが拒否されます（スロットリング）。急増の大きさを予測できないテーブルは、事前に容量を決めなくてよいオンデマンドが向いています。", "campaign-entries を選び「設定を編集」で、容量モードを「オンデマンド」にします。", dT("mode")),
+        C(!!t?.pitr, "campaign-entries のポイントインタイムリカバリが有効", "l-rs6", "PITR がオフだと、誤って消したり書き換えたりしたデータを、過去の時点に戻せません。有効にすると、直近の一定期間の任意の時点に、新しいテーブルとして復元できます。", "「設定を編集」で「ポイントインタイムリカバリ（PITR）を有効にする」にチェックします。", dT("pitr")),
+        C(t?.uid === "orig-ce", "テーブルを作り直さず、今のテーブルのまま変更している", "l-pf3", "容量モードは、テーブルを作り直さなくても、あとから切り替えられます。消して作り直すと、中のデータが失われます。", "削除せず、「設定を編集」で変えます。", dT("mode")),
+        C(!!m && m.uid === "orig-cm" && m.mode === "provisioned", "country-master はプロビジョンドのまま", "l-co4", "読み書きが安定して予測できるテーブルは、プロビジョンド（さらに Auto Scaling や予約）のほうが、費用を抑えやすくなります。「全部オンデマンドにすれば安心」とは限りません。", "country-master は変更しません。", [`.aw-row[data-id="country-master"]`, `[data-page="ddb:tables"]`, `[data-svc="ddb"]`]),
+      ];
+    },
+  },
+  /* 35 --------------------------------------------------------------- */
+  {
+    id: "a35", cat: "データベース", level: "試験", type: "build",
+    practice: "同じデータを何度も読むアクセス（商品一覧・ランキングなど）が DB に集中すると、DB の負荷と読み取りの待ち時間が増えます。RDS の前にキャッシュ（ElastiCache）を置くと、DB への問い合わせを減らして、応答を速くできます。",
+    points: ["ElastiCache のエンジン：Valkey、Redis OSS、Memcached。Valkey / Redis OSS はレプリカと自動フェイルオーバー（Multi-AZ）・永続化が使える。Memcached は単純で、レプリケーションなし", "キャッシュ・アサイド：まずキャッシュを見て、なければ DB から読んで、キャッシュに入れる（有効期限 TTL も決める）", "キャッシュは VPC の中のプライベートサブネットに置き、セキュリティグループでアプリからだけ許可する（Valkey / Redis OSS は 6379）", "転送中の暗号化（TLS）と、保存時の暗号化は、必要に応じて有効にする", "読み取りの負荷分散には RDS のリードレプリカもあるが、キャッシュのほうが速く、書き込みは減らせない"],
+    svc: ["ecache", "vpc", "rds"], app: "ElastiCache", title: "RDS の前に ElastiCache（Valkey）の読み取りキャッシュ",
+    goal: "orders-db への同じ読み取りを減らすため、プライベートサブネットにキャッシュを作り、アプリ（app-sg）からだけ使えるようにします。",
+    req: ["セキュリティグループ cache-sg（app-vpc）：6379 を app-sg から許可、それ以外は開けない", "ElastiCache：名前 orders-cache、エンジン Valkey（または Redis OSS）、app-vpc のプライベートサブネットに置く", "2つ以上のアベイラビリティーゾーンのサブネットを選び、Multi-AZ（自動フェイルオーバー）を有効にする", "転送中の暗号化と、保存時の暗号化を有効にする"],
+    steps: ["VPC → セキュリティグループ →「セキュリティグループを作成」で cache-sg（カスタム TCP 6379、ソースは app-sg）", "ElastiCache →「キャッシュを作成」", "エンジン・ノードタイプ、VPC・サブネット・セキュリティグループ、Multi-AZ と暗号化を設定する", "上の「採点する」を押す"],
+    note: "app-vpc（パブリック・プライベートの2つの AZ）、アプリ用の app-sg、RDS の orders-db は作ってあります。キャッシュのポートは、Valkey も Redis OSS も 6379 です。",
+    lessons: ["l-pf3", "l-sc3"],
+    seed: () => {
+      const S = emptyState(); const { v, pr, prc } = baseNet(S, { twoAz: true, nat: true });
+      S.rds.groups.push({ name: "app-db-subnets", vpc: v.id, subnets: [pr.id, prc.id], r: TOKYO });
+      const app = sgAdd(S, "sg-0app9999", "app-sg", v.id, [sgRule("HTTPS", "443", { kind: "any" })]);
+      const db = sgAdd(S, "sg-0db45678", "db-sg", v.id, [sgRule("MYSQL/Aurora", "3306", { kind: "sg", v: app.id })]);
+      addInst(S, { id: "i-0app1a2b3c", name: "app-1", subnet: pr.id, sg: app.id });
+      S.rds.dbs.push({ id: "orders-db", engine: "MySQL", tmpl: "prod", depl: "multi-inst", cls: "db.m7g.large", vpc: v.id, group: "app-db-subnets", pub: false, sg: db.id, backup: 7, replicaOf: null, r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const c = S.ecache.clusters.find((x) => x.name === "orders-cache"); const app = byName(S.vpc.sgs, "app-sg"); const sg = byName(S.vpc.sgs, "cache-sg");
+      const subs = (c?.subnets || []).map((id) => S.vpc.subnets.find((s) => s.id === id)).filter(Boolean); const azs = new Set(subs.map((s) => s.az));
+      const cT = (f) => T.form("ecache-create", f, "ecache:clusters", "ecache:clusters", "ecache"); const sgT = sg ? T.act("sg-inbound", "inb", "sg-inbound", sg.id, "vpc:sgs", "vpc") : T.form("sg-create", "inb", "vpc:sgs", "vpc:sgs", "vpc");
+      const del = c ? [`[data-do="delete"][data-for="${c.name}"]`, `.aw-row[data-id="${c.name}"]`, `[data-page="ecache:clusters"]`, `[data-svc="ecache"]`] : cT("name");
+      return [
+        C(allowsFromSg(sg, 6379, app), "cache-sg（app-vpc）：6379 を app-sg から許可", "l-sc3", "キャッシュ用のセキュリティグループ cache-sg がないか、アプリ（app-sg）からの 6379 を許可していません。IP アドレスで許可するより、セキュリティグループを送信元にしたほうが、アプリの台数が増減しても直さずに済みます。キャッシュは、先にセキュリティグループを作っておくと、作成画面で選べます。", "VPC → セキュリティグループ →「セキュリティグループを作成」。名前 cache-sg、VPC app-vpc。インバウンドはカスタム TCP 6379、ソースの種類「セキュリティグループ」で app-sg。", sgT),
+        C(!!sg && sg.inb.length > 0 && sg.inb.every((r) => r.port === "6379" && r.src.kind === "sg"), "cache-sg は、ほかのポート・送信元を開けていない", "l-sc3", "キャッシュは、アプリからだけ使います。0.0.0.0/0 や、6379 以外のポートを開けると、不要な入口が増えます。", "cache-sg のインバウンドは、app-sg からの 6379 の1行だけにします。", sgT),
+        C(!!c && (c.engine === "valkey" || c.engine === "redis"), "orders-cache がある（エンジンは Valkey または Redis OSS）", "l-pf3", "キャッシュがないか、エンジンが違います。Memcached は単純で速い一方、レプリカも自動フェイルオーバーもないため、要件の Multi-AZ を満たせません。作り直すには、削除してもう一度作成します。", "ElastiCache →「キャッシュを作成」。名前 orders-cache、エンジンは Valkey。", c && !(c.engine === "valkey" || c.engine === "redis") ? del : cT("engine")),
+        C(!!c && subs.length > 0 && subs.every((s) => !isPublicSubnet(S, s)), "app-vpc のプライベートサブネットに置いている", "l-sc3", "キャッシュには、認証のない設計のものも多く、インターネットから届く場所に置くのは危険です。プライベートサブネット（インターネットゲートウェイへの経路がない）に置きます。", "サブネットは private-a と private-c を選びます。", c ? del : cT("subnets")),
+        C(!!c && c.multiAz && azs.size >= 2, "2つ以上の AZ のサブネットで、Multi-AZ が有効", "l-rs5", "1つの AZ だけに置くと、その AZ の障害でキャッシュが止まります。複数の AZ にサブネットを選び、Multi-AZ（自動フェイルオーバー）を有効にすると、片方が止まっても、別の AZ のレプリカが引き継ぎます。", "サブネットを2つの AZ から選び、「Multi-AZ を有効にする」にチェックします。", c ? del : cT("multiAz")),
+        C(!!c && !!sg && c.sg === sg.id, "orders-cache に cache-sg を付けている", "l-sc3", "作成画面でセキュリティグループを選ばないと、どのキャッシュにも付かない別のグループになり、アプリからの許可が効きません。", "「セキュリティグループ」で cache-sg を選びます。", c ? del : cT("sg")),
+        C(!!c && c.encTransit && c.encRest, "転送中の暗号化と、保存時の暗号化が有効", "l-sc5", "キャッシュには、注文やセッションなどの重要なデータが入ります。通信の途中（TLS）と、保存されている状態の両方を暗号化します。", "「転送中の暗号化」「保存時の暗号化」の両方にチェックします。", c ? del : cT("encTransit")),
+      ];
+    },
+  },
+  /* 36 --------------------------------------------------------------- */
+  {
+    id: "a36", cat: "セキュリティ", level: "実務", type: "build",
+    practice: "「いつ、だれが、何を変えたか」を後から追えないと、事故の原因調査も監査の対応もできません。CloudTrail の証跡を全リージョンで有効にして、S3 に長く残しておくのが、アカウントを作ったらまず設定する基本です。",
+    points: ["CloudTrail は、AWS の API 操作（コンソール・CLI・SDK）の記録。管理イベントと、データイベント（S3 のオブジェクト操作など）がある", "イベント履歴で見られるのは直近の一定期間だけ。それより長く残すには、証跡を作って S3 に保存する", "「すべてのリージョンに適用」にすると、今後増えるリージョンも含め、使っていないリージョンでの不審な操作も記録できる", "ログファイルの整合性検証：ダイジェストファイルで、ログが改ざん・削除されていないことを確かめられる", "ログの保管先の S3 は非公開にして、書き込みは CloudTrail だけに許す。Organizations の「組織の証跡」で全アカウントをまとめることもできる"],
+    svc: ["trail", "s3"], app: "CloudTrail", title: "CloudTrail の証跡（全リージョン・S3 保存・整合性検証）",
+    goal: "アカウント内の操作を全リージョン分、監査用バケットに保存し、ログが改ざんされていないか後から確かめられるようにします。",
+    req: ["証跡名：org-trail", "すべてのリージョンに適用する", "管理イベント：読み取り・書き込みの両方（すべて）", "保存先の S3 バケット：audit-logs-xyz（非公開のまま）", "ログファイルの整合性検証を有効にする"],
+    steps: ["CloudTrail → 証跡 →「証跡を作成」", "名前と、「すべてのリージョンに適用」を設定する", "イベントの種類と、保存先のバケット、ログファイルの検証を設定する", "上の「採点する」を押す"],
+    note: "監査用のバケット audit-logs-xyz は作ってあります（非公開）。バケットへの書き込みを CloudTrail に許すポリシーは、コンソールで証跡を作るとき AWS が自動で設定します。",
+    lessons: ["l-rs7", "l-sc5"],
+    seed: () => { const S = emptyState(); addBucket(S, "audit-logs-xyz"); return S; },
+    checks: (S) => {
+      const t = S.trail.trails.find((x) => x.name === "org-trail"); const b = S.s3.buckets.find((x) => x.name === "audit-logs-xyz");
+      const tT = (f) => t ? T.act("trail-create", f, "trail-edit", t.name, "trail:trails", "trail") : T.form("trail-create", f, "trail:trails", "trail:trails", "trail");
+      return [
+        C(!!t, "証跡 org-trail がある", "l-rs7", "証跡がまだありません。イベント履歴だけでは、直近の一定期間しか見られず、S3 への長期保存もできません。", "CloudTrail → 証跡 →「証跡を作成」。名前 org-trail。", T.form("trail-create", "name", "trail:trails", "trail:trails", "trail")),
+        C(!!t?.allr, "すべてのリージョンに適用している", "l-rs7", "1つのリージョンだけの証跡は、ほかのリージョンの操作を記録しません。攻撃者は、ふだん使わないリージョンでリソースを作ることがあるので、全リージョンで記録します。", "「すべてのリージョンに適用」にチェックします。", tT("allr")),
+        C(t?.events === "all", "管理イベントが「読み取り・書き込み」の両方", "l-rs7", "書き込みだけだと、「だれがデータを見たか」（読み取りの API）が残りません。監査では、変更も参照も追えるようにします。", "管理イベントで「すべて（読み取り・書き込み）」を選びます。", tT("events")),
+        C(t?.bucket === "audit-logs-xyz", "ログの保存先が audit-logs-xyz", "l-rs7", "保存先のバケットが違います。操作ログは、監査用に分けた専用のバケットに集めるのが基本です（運用のバケットと混ぜません）。", "保存先のバケットで audit-logs-xyz を選びます。", tT("bucket")),
+        C(!!t?.valid, "ログファイルの整合性検証が有効", "l-sc5", "整合性検証をオンにすると、CloudTrail が1時間ごとにダイジェストファイル（ログの署名つき一覧）を作ります。これで、保存したログが後から消されたり書き換えられたりしていないか、確かめられます。", "「ログファイルの検証を有効にする」にチェックします。", tT("valid")),
+        C(!!b?.bpa, "保存先のバケットが非公開のまま", "l-sc5", "操作ログには、リソース名・IP アドレス・利用者の名前などが含まれます。公開すると、攻撃の手がかりを与えてしまいます。", "audit-logs-xyz のブロックパブリックアクセスは、ON のままにします。", [`.aw-row[data-id="audit-logs-xyz"]`, `[data-page="s3:buckets"]`, `[data-svc="s3"]`]),
+      ];
+    },
+  },
+  /* 37 --------------------------------------------------------------- */
+  {
+    id: "a37", cat: "ストレージ", level: "実務", type: "fix",
+    practice: "監査で「データが暗号化されていない」と指摘されるのは、現場でよくあります。EBS は、すでにあるボリュームを、その場で暗号化することはできません。スナップショットを経由して、暗号化した新しいボリュームに入れ替えます。",
+    points: ["暗号化なしのボリュームの設定を、あとから「暗号化」に変えることはできない。スナップショット → 暗号化したコピー（または暗号化したボリュームの作成）→ 入れ替え", "暗号化したボリュームから取ったスナップショットや、そこから作ったボリュームは、自動で暗号化される", "ボリュームとインスタンスは、同じアベイラビリティーゾーンにある必要がある（スナップショットは、AZ をまたいで使える）", "リージョンごとの「EBS 暗号化をデフォルトで有効」を使うと、今後作るボリュームは自動で暗号化される", "暗号化に使うキーは KMS（aws/ebs という AWS 管理のキー、または自分で作ったキー）。キーの権限がないと、アタッチや起動に失敗することがある"],
+    svc: ["ec2", "kms"], app: "EC2", title: "EBS が暗号化されていない：入れ替える",
+    symptom: "セキュリティ監査で、DB サーバー db-1 のデータ用ボリューム vol-0data0001 が暗号化されていない、と指摘されました。ボリュームの画面を探しても、「暗号化を有効にする」の操作が見当たりません。",
+    goal: "db-1 のデータを失わずに、暗号化したボリュームに入れ替えます。暗号化なしのデータが、ボリュームにもスナップショットにも残らないようにします。",
+    req: ["元ボリューム vol-0data0001 のデータを引き継いだ、暗号化されたボリュームを作る", "新しいボリュームを db-1 にアタッチする（db-1 と同じ AZ）", "暗号化なしの元ボリューム vol-0data0001 を削除する", "元ボリュームから取ったスナップショットは、暗号化されたものだけを残す"],
+    steps: ["まず調べる：ボリュームの一覧と詳細で、暗号化・AZ・アタッチ先を見る", "ボリュームを選んで、まずスナップショットを取る", "スナップショットから、暗号化したコピーを作る（または、暗号化を選んでボリュームを作る）", "そこからボリュームを作り、元のボリュームをデタッチして新しいほうをアタッチ", "元のボリュームと、暗号化なしのスナップショットを削除", "上の「採点する」を押す"],
+    note: "db-1（private-a、東京の 1a）に、データ用のボリューム（100 GiB）が1つ付いています。この練習では、1台のインスタンスにデータ用ボリュームは1つだけ付けられます。",
+    lessons: ["l-sc5", "l-pf1"],
+    seed: () => {
+      const S = emptyState(); const { v, pr } = baseNet(S, { nat: true });
+      const dbs = sgAdd(S, "sg-0db45678", "db-sg", v.id, [sgRule("MYSQL/Aurora", "3306", { kind: "cidr", v: "10.0.0.0/16" })]);
+      addInst(S, { id: "i-0db1a2b3c4", name: "db-1", subnet: pr.id, sg: dbs.id });
+      S.ec2.vols.push({ id: "vol-0data0001", name: "db-1-data", size: 100, az: "ap-northeast-1a", enc: false, kms: "", inst: "i-0db1a2b3c4", lin: "", r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const O = "vol-0data0001"; const old = S.ec2.vols.find((x) => x.id === O); const nv = S.ec2.vols.find((x) => x.lin === O && x.enc) || S.ec2.vols.find((x) => x.lin === O);
+      const db = S.ec2.instances.find((i) => i.name === "db-1"); const dbAz = S.vpc.subnets.find((s) => s.id === db?.subnet)?.az; const sn = S.ec2.snaps.filter((s) => s.vol === O);
+      const volT = (act, id) => [`[data-do="${act}"][data-for="${id}"]`, `.aw-row[data-id="${id}"]`, `[data-page="ec2:vols"]`, `[data-svc="ec2"]`];
+      const plain = sn.find((x) => !x.enc);
+      const snapT = (act, id) => id ? [`[data-do="${act}"][data-for="${id}"]`, `.aw-row[data-id="${id}"]`, `[data-page="ec2:snaps"]`, `[data-svc="ec2"]`] : volT("vol-snap", O);
+      return [
+        C(sn.length > 0 || !!nv, "元ボリュームのスナップショットを取った", "l-pf1", "暗号化なしのボリュームを、その場で暗号化する操作はありません。まず、スナップショット（ある時点のコピー）を取るところから始めます。", "ボリュームの一覧で vol-0data0001 を選び、「スナップショットを作成」を押します。", volT("vol-snap", O)),
+        C(!!nv && nv.enc, "元のデータを引き継いだ、暗号化されたボリュームがある", "l-sc5", "暗号化されたボリュームが、まだありません。スナップショットを「暗号化してコピー」し、そのコピーからボリュームを作ると、暗号化されたボリュームになります（暗号化なしのスナップショットから作るときに、暗号化を選ぶこともできます）。暗号化したスナップショットから作ったボリュームは、自動で暗号化されます。", "スナップショットの一覧で、暗号化なしのものを選び「コピー（暗号化）」→ できたコピーを選び「ボリュームを作成」。", sn.some((x) => x.enc) ? snapT("snap-vol", sn.find((x) => x.enc).id) : snapT("snap-copy", plain?.id)),
+        C(!!nv && !!db && nv.inst === db.id && nv.az === dbAz, "新しいボリュームが db-1 にアタッチされている（同じ AZ）", "l-pf1", "新しいボリュームが、db-1 にまだ付いていません。ボリュームとインスタンスは、同じ AZ でないとアタッチできません。ボリュームを作るとき、AZ を db-1 と同じにします（ap-northeast-1a）。先に、元のボリュームをデタッチします。", "元のボリュームを選んで「デタッチ」→ 新しいボリュームを選んで「アタッチ」し、db-1 を選びます。AZ が違うときは、作り直します。", nv ? volT(old?.inst ? "vol-detach" : "vol-attach", old?.inst ? O : nv.id) : volT("vol-detach", O)),
+        C(!old, "暗号化なしの元ボリューム vol-0data0001 を削除した", "l-co2", "元のボリュームを残すと、暗号化なしのデータがそのまま残ります（料金もかかり続けます）。入れ替えて、動作を確かめたら削除します。", "ボリューム vol-0data0001 を選んで「削除」します（アタッチされたままだと削除できません）。", volT("delete", O)),
+        C(sn.length > 0 && sn.every((x) => x.enc), "元ボリュームのスナップショットが、暗号化されたものだけになっている", "l-sc5", "暗号化なしのスナップショットが残っていると、そこから暗号化なしのボリュームをいつでも作れてしまい、監査の指摘が解消しません。暗号化したコピーができたら、元のスナップショットは削除します。", "スナップショットの一覧で、暗号化が「なし」のものを選んで「スナップショットを削除」します。", snapT("delete", plain?.id)),
+      ];
+    },
+  },
+  /* 38 --------------------------------------------------------------- */
+  {
+    id: "a38", cat: "ネットワーク", level: "実務", type: "fix",
+    practice: "VPC 同士をつなぐピアリングは、「接続を作って承認した」だけでは通信できません。両方の VPC のルートテーブルに、相手の CIDR 宛ての経路が要ります。通信できないときは、往路と復路の両方を確かめます。",
+    points: ["ピアリング接続は、リクエストを承認して active になる。そのあと、両方の VPC のルートテーブルに「相手の CIDR → ピアリング接続」を入れる", "ルートテーブルは、通信する側のサブネットに効いているもの（関連付けたもの）に入れる。メインに入れても、別のルートテーブルが関連付いたサブネットには効かない", "CIDR が重なる VPC 同士は、ピアリングできない（先にアドレス設計）", "ピアリングは推移しない：A-B と B-C をつないでも、A から C へは通らない", "セキュリティグループ・ネットワーク ACL でも、相手の範囲を許可する。多数の VPC には Transit Gateway"],
+    svc: ["vpc"], app: "VPC", title: "VPC ピアリングしたのに通信できない",
+    symptom: "app-vpc のアプリサーバーから db-vpc の DB サーバー（10.1.1.0/24）へ接続しようとすると、タイムアウトします。ピアリング接続 app-to-db は作成・承認ずみで、app-vpc 側のルートも入れたと、前任者は言っています。",
+    goal: "app-vpc のプライベートサブネットと db-vpc の db-a が、ピアリング接続で双方向に通信できるようにします。DB を公開したり、セキュリティグループを広げたりはしません。",
+    req: ["db-a に効いているルートテーブルに、10.0.0.0/16 → ピアリング接続 app-to-db の経路を入れる", "app-vpc 側（private-rt）の 10.1.0.0/16 → ピアリング接続 の経路は、そのまま残す", "ピアリング接続 app-to-db の詳細の疎通テストが、往路・復路とも OK になる", "db-sg：3306 を 10.0.0.0/16 から許可する設定は残し、0.0.0.0/0 に開けない"],
+    steps: ["まず調べる：ピアリング接続の詳細で、状態と疎通テストの結果（往路・復路）を見る", "どちら側のルートテーブルに経路がないか、サブネットごとに効いているルートテーブルを確かめる", "直す：ルートテーブルの「ルートを編集」", "上の「採点する」を押す"],
+    note: "app-vpc（10.0.0.0/16）・db-vpc（10.1.0.0/16）・ピアリング接続 app-to-db は作ってあります。もうひとつ legacy-vpc（10.0.0.0/16）もあります。ピアリング接続を作る画面で、app-vpc と legacy-vpc を選ぶと、CIDR が重なると断られることを確かめられます。",
+    lessons: ["l-pf5", "l-sc3"],
+    seed: () => {
+      const S = emptyState(); const { v, pr } = baseNet(S, { nat: true });
+      const dv = addVpc(S, { id: "vpc-0db000001", name: "db-vpc", cidr: "10.1.0.0/16" }); const dsa = sub(S, dv, "db-a", "ap-northeast-1a", "10.1.1.0/24");
+      S.vpc.rtbs.push({ id: "rtb-0db000001", name: "db-rt", vpc: dv.id, main: false, routes: [{ dest: dv.cidr, target: "local" }], assoc: [dsa.id], r: TOKYO });
+      addVpc(S, { id: "vpc-0old000001", name: "legacy-vpc", cidr: "10.0.0.0/16" });
+      S.vpc.peerings.push({ id: "pcx-0a1b2c3d", name: "app-to-db", req: v.id, acc: dv.id, status: "active", r: TOKYO });
+      S.vpc.rtbs.find((t) => t.name === "private-rt").routes.push({ dest: "10.1.0.0/16", target: "pcx-0a1b2c3d" });
+      const app = sgAdd(S, "sg-0app1111", "app-sg", v.id, [sgRule("HTTPS", "443", { kind: "any" })]);
+      const dbs = sgAdd(S, "sg-0db000001", "db-sg", dv.id, [sgRule("MYSQL/Aurora", "3306", { kind: "cidr", v: "10.0.0.0/16" })]);
+      addInst(S, { id: "i-0app1a2b3c", name: "app-1", subnet: pr.id, sg: app.id }); addInst(S, { id: "i-0db1a2b3c4", name: "db-1", subnet: dsa.id, sg: dbs.id });
+      return S;
+    },
+    checks: (S) => {
+      const p = S.vpc.peerings.find((x) => x.name === "app-to-db"); const dsa = byName(S.vpc.subnets, "db-a"); const drt = effRtb(S, dsa); const priv = S.vpc.rtbs.find((t) => t.name === "private-rt");
+      const pairs = p ? peerPairs(S, p) : []; const db = byName(S.vpc.sgs, "db-sg");
+      return [
+        C(!!p && p.status === "active", "ピアリング接続 app-to-db が active のまま", "l-pf5", "ピアリング接続が見つからないか、承認されていません（pending-acceptance）。削除や作り直しをしなくても、今回の原因はルートテーブルにあります。", "ピアリング接続の一覧で、状態が「active」であることを確かめます。", [`.aw-row[data-id="${p?.id}"]`, `[data-page="vpc:peerings"]`, `[data-svc="vpc"]`]),
+        C(!!p && !!drt?.routes.some((r) => r.target === p.id && r.dest.trim() === "10.0.0.0/16"), "db-a に効いているルートテーブルに、10.0.0.0/16 → ピアリング接続 がある", "l-pf5", "db-vpc 側のルートテーブルに、app-vpc（10.0.0.0/16）宛ての経路がないため、DB からの返事（復路）が app-vpc に戻れません。ピアリングは、両方の VPC のルートテーブルに経路が要ります。なお、db-a には db-rt が関連付いているので、メインルートテーブルに入れても効きません。", "ルートテーブル db-rt を選び「ルートを編集」で、送信先 10.0.0.0/16、ターゲットにピアリング接続 app-to-db を追加します。", T.act("rtb-routes", "routes", "rtb-routes", drt?.id, "vpc:rtbs", "vpc")),
+        C(!!p && !!priv?.routes.some((r) => r.target === p.id && r.dest.trim() === "10.1.0.0/16"), "private-rt の 10.1.0.0/16 → ピアリング接続 が残っている", "l-pf5", "app-vpc 側の経路（往路）は、すでにありました。消してしまうと、アプリから DB へ届かなくなります。", "private-rt の 10.1.0.0/16 の行は、そのまま残します。", T.act("rtb-routes", "routes", "rtb-routes", priv?.id, "vpc:rtbs", "vpc")),
+        C(!!p && pairs.length > 0 && pairs.every((x) => x.fwd && x.back), "ピアリング接続の疎通テストが、往路・復路とも OK", "l-pf5", "疎通テストが、まだ OK ではありません。往路（app-vpc → db-vpc）と復路（db-vpc → app-vpc）のどちらかの経路がありません。両方向がそろって、初めて通信が成り立ちます。", "ピアリング接続の詳細の「疎通テスト」で、×になっている向きを確かめます。", [`.aw-row[data-id="${p?.id}"]`, `[data-page="vpc:peerings"]`, `[data-svc="vpc"]`]),
+        C(!!db && db.inb.some((r) => r.port === "3306" && r.src.kind === "cidr" && r.src.v.trim() === "10.0.0.0/16") && !openAny(db), "db-sg：3306 を 10.0.0.0/16 から許可し、0.0.0.0/0 は開けていない", "l-sc3", "「つながらないから」と DB を 0.0.0.0/0 に開けるのは、根本の解決ではなく、危険を増やすだけです。ルートが通れば、今のセキュリティグループのままで届きます。", "db-sg の 3306（送信元 10.0.0.0/16）は、そのまま残します。", T.act("sg-inbound", "inb", "sg-inbound", db?.id, "vpc:sgs", "vpc")),
+      ];
+    },
+  },
+  /* 39 --------------------------------------------------------------- */
+  {
+    id: "a39", cat: "アプリ連携", level: "試験", type: "fix",
+    practice: "「同じ注文が2回処理された」「請求が二重になった」という問い合わせは、キューの設定が原因のことがあります。処理に時間のかかるジョブは、可視性タイムアウトを処理時間より長くします。",
+    points: ["可視性タイムアウト：受信したメッセージが、ほかのコンシューマーから見えなくなる時間。処理が終わる前にこれが切れると、同じメッセージが再び見えて、二重に処理される", "処理時間より長く設定する。ただし長すぎると、処理に失敗したときの再処理が遅れる。処理中に延ばす（ChangeMessageVisibility）こともできる", "標準キューは「少なくとも1回」の配信。重複はありうるので、処理は冪等（2回やっても同じ結果）にしておく。重複を除きたいなら FIFO", "デッドレターキュー（DLQ）：何度処理しても失敗するメッセージの退避先（最大受信数で決める）", "Lambda がキューを処理するときは、可視性タイムアウトを関数のタイムアウトより十分長くする"],
+    svc: ["sqs"], app: "SQS", title: "SQS のメッセージが二重に処理される",
+    symptom: "請求処理のキュー billing-queue で、同じメッセージが2回処理され、請求が二重になることがあります。コンシューマーのアプリは正常に動いていて、エラーは出ていません。処理に時間がかかるジョブもあります。",
+    goal: "二重に処理されなくなるよう、キューの設定を直します。失敗するメッセージを退避する仕組み（デッドレターキュー）は、そのまま残します。",
+    req: ["可視性タイムアウトを、コンシューマーの処理時間（約 90 秒）より長くする", "長すぎない値にする（300 秒以内。失敗時の再処理が遅れすぎないように）", "デッドレターキュー billing-dlq（最大受信数 3）は残す", "キューの詳細の「重複して処理された件数」が 0 になる"],
+    steps: ["まず調べる：キュー billing-queue の詳細で、可視性タイムアウトと、コンシューマーの処理時間を見比べる", "原因の設定を考える（処理が終わる前に、メッセージが見えるようになっていないか）", "直す：キューの「キューを編集」", "上の「採点する」を押す"],
+    note: "キュー billing-queue（標準）と、デッドレターキュー billing-dlq は作ってあります。標準キューは、どれだけ設定を整えても、まれに重複して届くことがあるため、受け取る側の処理を冪等にする設計も大切です（この練習では、キューの設定だけを直します）。",
+    lessons: ["l-rs1"],
+    seed: () => {
+      const S = emptyState(); addQueue(S, "billing-dlq");
+      addQueue(S, "billing-queue", { vt: "30", dlq: "billing-dlq", maxr: "3" }).proc = 90;
+      return S;
+    },
+    checks: (S) => {
+      const q = S.sqs.queues.find((x) => x.name === "billing-queue"); const qT = (f) => q ? T.act("sqs-create", f, "sqs-edit", "billing-queue", "sqs:queues", "sqs") : [];
+      return [
+        C(!!q && Number(q.vt) > q.proc, "可視性タイムアウトが、処理時間（約 90 秒）より長い", "l-rs1", "可視性タイムアウト（今は 30 秒）が、処理にかかる時間（約 90 秒）より短いため、処理が終わる前に、メッセージがほかのコンシューマーに見えるようになり、もう一度受信されて二重に処理されます。", "キューの「キューを編集」で、可視性タイムアウトを 90 秒より長くします。", qT("vt")),
+        C(!!q && Number(q.vt) <= 300, "長すぎない値（300 秒以内）", "l-rs1", "長くしすぎると、コンシューマーが処理の途中で落ちたとき、そのメッセージが再び見えるまでに時間がかかり、再処理が遅れます。処理時間に少し余裕を足す程度にします。", "90 秒より長く、300 秒以内の値にします（例：120）。", qT("vt")),
+        C(!!q && q.dlq === "billing-dlq" && Number(q.maxr) === 3, "デッドレターキュー billing-dlq（最大受信数 3）が残っている", "l-rs1", "デッドレターキューは、何度やっても失敗するメッセージを退避して、処理を詰まらせないための仕組みです。二重処理の対策のために、外したり変えたりしません。", "「キューを編集」で、デッドレターキューの設定を、そのままにします。", qT("dlq")),
+        C(!!q && sqsDup(q) === 0, "「重複して処理された件数」が 0 になる", "l-rs1", "キューの詳細に、可視性タイムアウトが処理時間以下だと発生する、重複の件数が出ます。これが 0 になるのが目標です。", "キュー billing-queue の詳細で、「重複して処理された件数」を確かめます。", [`.aw-row[data-id="billing-queue"]`, `[data-page="sqs:queues"]`, `[data-svc="sqs"]`]),
+      ];
+    },
+  },
+  /* 40 --------------------------------------------------------------- */
+  {
+    id: "a40", cat: "ストレージ", level: "実務", type: "fix",
+    practice: "非公開の S3 バケットのファイルを、一時的に人へ渡すときは、署名付き URL を使います。「リンクが開けない」という問い合わせは、有効期限と、URL を発行した側の権限の、両方を疑います。",
+    points: ["署名付き URL：発行した人（ロール）の権限で、一定時間だけ、非公開のオブジェクトを読み書きできる。URL を知っていれば誰でも使える", "URL の有効期限が切れると、「Request has expired」で拒否される。権限のないロールで発行した URL は、使うときに AccessDenied になる", "ロール（一時的な認証情報）で署名した URL は、その認証情報の期限が先に切れると、URL の有効期限の前でも使えなくなる", "バケットを公開して直すのは禁物。必要な権限だけ（s3:GetObject）を、発行するロールに付ける（最小特権）", "URL を発行するとき、権限は確かめられない。URL を「使うとき」に、署名した人の権限で判定される"],
+    svc: ["s3", "iam"], app: "S3", title: "S3 の署名付き URL が使えない",
+    symptom: "経理レポートのダウンロード用に、アプリが署名付き URL を発行してメールで送っています。ところが、利用者が開いても「Request has expired」になったり、直したあとは「AccessDenied」になったりします。利用者は、メールを受け取ってから、およそ 60 分後に開きます。",
+    goal: "バケット report-files-xyz を非公開のまま、利用者が 60 分後に開いても、レポートをダウンロードできるようにします。",
+    req: ["署名付き URL の有効期限を、利用者が開くまでの時間（60 分）以上にする。ただし長すぎない（1440 分以内）", "URL を発行するロール report-app-role に、S3 の読み取り（s3:GetObject）の権限を付ける", "管理者権限や S3 のフルアクセスなど、強い権限は付けない（ほかのロールに付け替えて逃げない）", "バケット report-files-xyz は、非公開のまま（ブロックパブリックアクセス ON・公開ポリシーなし）", "バケットの詳細の「署名付き URL のテスト」が 200 OK になる"],
+    steps: ["まず調べる：バケットの詳細の「署名付き URL のテスト」で、結果の理由を読む", "理由が「期限切れ」なら有効期限、「AccessDenied」なら、URL を発行したロールの権限を確かめる", "直す：バケットの「署名付き URL の設定を編集」、IAM ロールの「許可を管理」", "上の「採点する」を押す"],
+    note: "バケット report-files-xyz（非公開）と、アプリが使うロール report-app-role は作ってあります。署名付き URL は、期限切れが先に判定され、そのあと発行したロールの権限で判定されます。",
+    lessons: ["l-sc1", "l-sc5"],
+    seed: () => {
+      const S = emptyState(); const b = addBucket(S, "report-files-xyz"); b.presign = { role: "report-app-role", exp: "5", after: "60" };
+      addRole(S, "report-app-role", { kind: "service", svc: "EC2" }, [], "レポート用アプリの実行ロール（署名付き URL を発行する）");
+      addRole(S, "ops-admin-role", { kind: "service", svc: "EC2" }, ["AdministratorAccess"], "運用チームの管理者ロール（アプリには使わない）");
+      return S;
+    },
+    checks: (S) => {
+      const b = S.s3.buckets.find((x) => x.name === "report-files-xyz"); const p = b?.presign; const r = byName(S.iam.roles, p?.role || "report-app-role"); const arn = "arn:aws:s3:::report-files-xyz/*";
+      const pT = (f) => T.act("s3-presign", f, "s3-presign", "report-files-xyz", "s3:buckets", "s3");
+      const iT = T.act("iam-attach", "pol", "iam-attach", "report-app-role", "iam:roles", "iam");
+      return [
+        C(!!p && Number(p.exp) >= Number(p.after), "有効期限が、利用者が開くまでの時間（60 分）以上", "l-sc5", "有効期限（今は 5 分）が、利用者が開くまでの時間（約 60 分）より短いため、開いた時点で「Request has expired」になります。署名付き URL は、有効期限を過ぎると、権限があっても使えません。", "バケットの「署名付き URL の設定を編集」で、有効期限を 60 分以上にします。", pT("exp")),
+        C(!!p && Number(p.exp) <= 1440, "有効期限が長すぎない（1440 分以内）", "l-sc5", "URL は、知っていれば誰でも使えるので、有効期限は、必要な時間だけにします。長くするほど、URL が転送されたり漏れたりしたときの危険が増えます。", "60 分以上で、1440 分以内の値（例：120）にします。", pT("exp")),
+        C(roleAllows(S, p?.role, "s3:GetObject", arn), "URL を発行するロールが、s3:GetObject を許可されている", "l-sc1", "署名付き URL は、署名したロールの権限で使われます。発行したロール（report-app-role）に s3:GetObject の権限がないため、URL を使うときに「AccessDenied」になります。期限を直しても、権限が足りなければ開けません。", "IAM → ロール → report-app-role の「許可を管理」で、AmazonS3ReadOnlyAccess にチェックします。", iT),
+        C(p?.role === "report-app-role" && !!r && !r.policies.some((x) => BROAD_POL.includes(x)), "強い権限を付けていない（report-app-role のまま）", "l-sc1", "管理者権限のロールで URL を発行すれば開けますが、URL が漏れたとき、誰でもそのロールの権限で操作できてしまいます。読み取りだけの、必要な権限にします。", "URL を発行するロールは report-app-role のまま。付けるのは読み取り（AmazonS3ReadOnlyAccess）だけです。", iT),
+        C(!!b?.bpa && !(b.policy || []).some((x) => x.eff === "Allow" && x.pr === "*"), "バケットが非公開のまま", "l-sc5", "バケットを公開すると、署名付き URL は要らなくなりますが、URL を知らなくても誰でもレポートを読めてしまいます。非公開のまま、一時的に渡すのが署名付き URL の役割です。", "ブロックパブリックアクセスは ON のまま、公開のバケットポリシーも作りません。", [`.aw-row[data-id="report-files-xyz"]`, `[data-page="s3:buckets"]`, `[data-svc="s3"]`]),
+        C(!!b && presignResult(S, b)?.ok === true, "署名付き URL のテストが 200 OK", "l-sc5", "テストの結果が、まだ 200 OK ではありません。表示された理由（期限切れか、権限か）を読んで、直します。", "バケットの詳細の「署名付き URL のテスト」で、結果を確かめます。", [`.aw-row[data-id="report-files-xyz"]`, `[data-page="s3:buckets"]`, `[data-svc="s3"]`]),
+      ];
+    },
+  },
+  /* 41 --------------------------------------------------------------- */
+  {
+    id: "a41", cat: "IAM", level: "実務", type: "fix",
+    practice: "Lambda が「AccessDeniedException」で DynamoDB に書けないときは、実行ロールのポリシーに、その操作（アクション）とリソースが入っているかを確かめます。エラーメッセージに、足りない操作の名前が出ています。",
+    points: ["AccessDenied のメッセージには、だれが（ロール）・何を（アクション）・どのリソースに、が書かれている。足りないものをそのまま足せばよい", "直し方は、必要なアクションだけを、必要なリソース（テーブルの ARN）だけに許可する（最小特権）", "dynamodb:* や、リソース *、AmazonDynamoDBFullAccess で「とりあえず通す」のは禁物", "明示的な Deny は、どんな Allow にも勝つ。許可がなければ、暗黙の拒否", "Lambda には、実行ロール（関数が使う権限）がある。関数を呼び出す側の権限（リソースベースのポリシー）とは別物"],
+    svc: ["lambda", "iam"], app: "Lambda", title: "Lambda から DynamoDB に書けない",
+    symptom: "請求書を保存する関数 invoice-fn が、保存のたびに失敗します。ログには AccessDeniedException が出ています。先月までは、読み取りだけの関数でした。",
+    goal: "invoice-fn が invoices テーブルへ書き込めるようにします。必要な操作だけを、このテーブルだけに許可します。",
+    req: ["実行ロール invoice-fn-role が、invoices テーブルへの dynamodb:PutItem を許可される", "今までの読み取り（dynamodb:GetItem）は、許可されたまま", "最小特権：AdministratorAccess や DynamoDB のフルアクセスを付けず、ポリシーの「dynamodb:*」「リソース *」も使わない", "関数 invoice-fn は、実行ロール invoice-fn-role のまま（強いロールに付け替えない）"],
+    steps: ["まず調べる：関数 invoice-fn の詳細の「最近の実行ログ」で、足りない操作とリソースを読む", "関数の実行ロール invoice-fn-role に付いているポリシーを確かめる", "直す：IAM の「カスタマー管理ポリシー」で invoice-table-read を編集（または別のポリシーを付ける）", "上の「採点する」を押す"],
+    note: "ロール invoice-fn-role には、AWS 管理の基本の実行権限と、カスタマー管理ポリシー invoice-table-read（invoices の GetItem・Query）が付いています。invoices とは別の orders テーブル用のポリシー orders-table-rw を付けても、invoices には効きません。",
+    lessons: ["l-sc1", "l-rs2"],
+    seed: () => {
+      const S = emptyState();
+      S.ddb.tables.push({ name: "invoices", pk: "invoiceId", pkt: "S", sk: "", mode: "ondemand", rcu: "", wcu: "", pitr: true, r: TOKYO });
+      S.iam.pols.push({ name: "invoice-table-read", desc: "invoices テーブルの読み取り", st: [{ eff: "Allow", act: "dynamodb:GetItem", res: ddbArn("invoices") }, { eff: "Allow", act: "dynamodb:Query", res: ddbArn("invoices") }] });
+      addRole(S, "invoice-fn-role", { kind: "service", svc: "Lambda" }, ["AWSLambdaBasicExecutionRole", "invoice-table-read"], "invoice-fn の実行ロール");
+      addRole(S, "admin-batch-role", { kind: "service", svc: "Lambda" }, ["AdministratorAccess"], "夜間バッチ用の管理者ロール（invoice-fn には使わない）");
+      S.lambda.fns.push({ name: "invoice-fn", runtime: "Python 3.13", role: "invoice-fn-role", timeout: "10", mem: "128", env: "invoices", vpc: "", subnets: [], sg: "", ext: 0, writes: "invoices", desc: "請求書を invoices テーブルに保存する関数", r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const A = ddbArn("invoices"); const f = S.lambda.fns.find((x) => x.name === "invoice-fn"); const r = byName(S.iam.roles, "invoice-fn-role"); const st = roleStatements(S, "invoice-fn-role"); const pol = S.iam.pols.find((x) => x.name === "invoice-table-read");
+      const pT = pol ? T.act("cpol-edit", "st", "cpol-edit", pol.name, "iam:cpols", "iam") : T.form("cpol-create", "st", "iam:cpols", "iam:cpols", "iam");
+      return [
+        C(roleAllows(S, "invoice-fn-role", "dynamodb:PutItem", A), "invoice-fn-role が、invoices への dynamodb:PutItem を許可されている", "l-sc1", "ログのとおり、ロールのどのポリシーにも dynamodb:PutItem がないため、暗黙に拒否されています。invoice-table-read は読み取り（GetItem・Query）だけの許可です。", "IAM → カスタマー管理ポリシー → invoice-table-read を選び「ポリシーを編集」。効果 Allow、アクション dynamodb:PutItem、リソースは invoices テーブルの ARN の行を追加します。", pT),
+        C(roleAllows(S, "invoice-fn-role", "dynamodb:GetItem", A), "今までの読み取り（GetItem）は、許可されたまま", "l-sc1", "書き込みを足すときに、もともとの読み取りの許可を消すと、今度は読み取りが失敗します。足すのであって、置き換えではありません。", "既存の GetItem・Query の行は、消さずに残します。", pT),
+        C(!!r && !r.policies.some((x) => BROAD_POL.includes(x)) && st.every((x) => x.act !== "*" && x.act !== "dynamodb:*" && x.res !== "*"), "最小特権（フルアクセス・「dynamodb:*」・リソース * を使っていない）", "l-sc1", "フルアクセスやワイルドカードで通すと、この関数が乗っ取られたとき、ほかのテーブルを消されたり、全データを読まれたりします。必要な操作（PutItem）だけを、このテーブル（ARN）だけに許可します。", "アクションは dynamodb:PutItem、リソースは invoices テーブルの ARN にします。", pT),
+        C(f?.role === "invoice-fn-role", "関数 invoice-fn の実行ロールが invoice-fn-role のまま", "l-sc1", "管理者ロール（admin-batch-role）に付け替えれば動きますが、関数の権限が必要以上に大きくなります。権限は、ロールのほうを必要なだけ直します。", "関数の「設定を編集」は使わず、ロールのポリシーだけを直します。", T.act("fn-create", "role", "fn-edit", "invoice-fn", "lambda:fns", "lambda")),
+        C(!!f && roleAllows(S, f.role, "dynamodb:PutItem", A), "関数の実行ログが、PutItem に成功する", "l-rs2", "関数の詳細の「最近の実行ログ」が、まだ AccessDeniedException のままです。ポリシーを直したあと、ログの表示も変わります。", "Lambda → invoice-fn の詳細で、「最近の実行ログ」を確かめます。", [`.aw-row[data-id="invoice-fn"]`, `[data-page="lambda:fns"]`, `[data-svc="lambda"]`]),
+      ];
+    },
+  },
+  /* 42 --------------------------------------------------------------- */
+  {
+    id: "a42", cat: "コスト", level: "実務", type: "fix",
+    practice: "開発・検証用に作ったものは、使い終わっても消し忘れがちです。「何のために、誰が作ったか」が分かるタグを付けておくと、請求が増えたときに、片付けてよいものがすぐ見つかります。次にまた起きないよう、Budgets のアラートも入れます。",
+    points: ["タグ（例：env=dev）で持ち主・用途を分ける。コスト配分タグを有効にすると、Cost Explorer でタグ別の費用が見られる", "EC2 を停止すると、時間あたりのインスタンス料金は止まる。ただし、EBS ボリュームや Elastic IP の料金は続く（使い終わったものは削除する）", "NAT ゲートウェイは、存在するだけで時間あたりの料金がかかる。S3・DynamoDB 向けの通信は、ゲートウェイ型エンドポイントにすると、NAT を通らず、NAT で処理するデータ量も減る", "AWS Budgets：予算を決めて、実績や予測がしきい値を超えたらメールで通知。気づくのを早くする", "使われていないものは、経路・関連付けから「使われていないこと」を確かめてから消す（本番を止めない）"],
+    svc: ["ec2", "vpc", "budgets"], app: "EC2", title: "コストが急増：開発用の消し忘れを片付ける",
+    symptom: "今月の請求が急に増えました。Cost Explorer では、EC2 の稼働時間と NAT ゲートウェイ、パブリック IPv4 アドレスが増えています。開発チームの検証用のものが、動きっぱなしのようです。本番は止められません。",
+    goal: "タグで開発用のものを見つけて止め、使っていない NAT ゲートウェイと IP を片付けます。本番の NAT の費用を減らし、次から早く気づけるように予算も作ります。",
+    req: ["タグのない poc-tmp-1 は、開発チームの検証用と確認が取れている。env=dev のタグを付ける", "タグ env=dev のインスタンスを、すべて停止する。env=prod（本番）のインスタンスは、実行中のまま", "dev-vpc の NAT ゲートウェイ dev-nat を削除し、どこにも関連付いていない Elastic IP をすべて解放する（本番の app-nat とその IP は残す）", "本番のプライベートサブネットが使う private-rt に、S3 のゲートウェイ型エンドポイントを付ける（NAT を通る S3 の通信を減らす）", "コスト予算を作り、実績がしきい値を超えたらメールが届くアラートを1つ以上入れる"],
+    steps: ["まず調べる：EC2 のインスタンス一覧でタグ・状態を、NAT ゲートウェイの詳細で「経路を向いているルートテーブル」を、Elastic IP の一覧で関連付けを見る", "タグを付ける → 開発用を停止 → NAT を削除 → Elastic IP を解放", "VPC → エンドポイントで S3 のゲートウェイ型を private-rt に付ける", "Budgets で予算を作る", "上の「採点する」を押す"],
+    note: "本番（app-vpc）の web-prod-1 と app-nat、開発（dev-vpc）の dev-api-1・dev-batch-1・poc-tmp-1 と dev-nat、持ち主のない Elastic IP が1つあります。停止したインスタンスは、あとから開始できます。",
+    lessons: ["l-co1", "l-co4", "l-co3"],
+    seed: () => {
+      const S = emptyState(); const { v, pr } = baseNet(S, { nat: true });
+      const app = sgAdd(S, "sg-0app1111", "app-sg", v.id, [sgRule("HTTPS", "443", { kind: "any" })]);
+      addInst(S, { id: "i-0prod1a2b3", name: "web-prod-1", subnet: pr.id, sg: app.id, tags: { env: "prod" } });
+      const dv = addVpc(S, { id: "vpc-0dev00001", name: "dev-vpc", cidr: "10.1.0.0/16" }); const dpa = sub(S, dv, "dev-public", "ap-northeast-1a", "10.1.1.0/24"); const dpr = sub(S, dv, "dev-private", "ap-northeast-1a", "10.1.2.0/24");
+      S.vpc.igws.push({ id: "igw-0dev00001", name: "dev-igw", vpc: dv.id, r: TOKYO });
+      S.vpc.rtbs.push({ id: "rtb-0dev00001", name: "dev-rt", vpc: dv.id, main: false, routes: [{ dest: dv.cidr, target: "local" }, { dest: "0.0.0.0/0", target: "igw-0dev00001" }], assoc: [dpa.id], r: TOKYO });
+      S.vpc.eips.push({ id: "eipalloc-0dev00001", ip: "198.51.100.31", r: TOKYO }, { id: "eipalloc-0idle0001", ip: "198.51.100.41", r: TOKYO });
+      S.vpc.nats.push({ id: "nat-0dev00001", name: "dev-nat", subnet: dpa.id, vpc: dv.id, type: "public", eip: "eipalloc-0dev00001", r: TOKYO });
+      S.vpc.rtbs.push({ id: "rtb-0dev00002", name: "dev-private-rt", vpc: dv.id, main: false, routes: [{ dest: dv.cidr, target: "local" }, { dest: "0.0.0.0/0", target: "nat-0dev00001" }], assoc: [dpr.id], r: TOKYO });
+      const dsg = sgAdd(S, "sg-0dev00001", "dev-sg", dv.id, []);
+      addInst(S, { id: "i-0dev1a2b3c", name: "dev-api-1", subnet: dpr.id, sg: dsg.id, tags: { env: "dev" } }); addInst(S, { id: "i-0dev2a2b3c", name: "dev-batch-1", subnet: dpr.id, sg: dsg.id, tags: { env: "dev" } }); addInst(S, { id: "i-0poc1a2b3c", name: "poc-tmp-1", subnet: dpr.id, sg: dsg.id, tags: {} });
+      return S;
+    },
+    checks: (S) => {
+      const ins = S.ec2.instances; const poc = ins.find((i) => i.name === "poc-tmp-1"); const devI = ins.filter((i) => (i.tags || {}).env === "dev"); const prodI = ins.find((i) => i.name === "web-prod-1");
+      const devNat = S.vpc.nats.find((n) => n.name === "dev-nat"); const prodNat = S.vpc.nats.find((n) => n.name === "app-nat"); const priv = S.vpc.rtbs.find((t) => t.name === "private-rt");
+      const idle = S.vpc.eips.filter((e) => !e.inst && !S.vpc.nats.some((n) => n.eip === e.id)); const v = S.vpc.vpcs.find((x) => x.name === "app-vpc");
+      const gw = S.vpc.endpoints.find((e) => e.vpc === v?.id && e.kind === "gateway" && e.svcName.endsWith(".s3")); const bud = S.budgets.find((b) => b.type === "cost" && b.alerts.some((a) => a.kind === "actual" && isEmailLike(a.email)));
+      const iT = (act, nm) => { const id = ins.find((i) => i.name === nm)?.id || nm; return [`[data-do="${act}"][data-for="${id}"]`, `.aw-row[data-id="${id}"]`, `[data-page="ec2:instances"]`, `[data-svc="ec2"]`]; };
+      const nextDev = devI.find((i) => i.state !== "stopped");
+      return [
+        C(!!poc && (poc.tags || {}).env === "dev", "poc-tmp-1 に env=dev のタグが付いている", "l-co1", "タグがないインスタンスは、誰のものか分からず、片付ける判断ができません。持ち主・用途を示すタグ（env など）を、作るときに付ける決まりにすると、請求の分析も楽になります。", "インスタンス一覧で poc-tmp-1 を選び「タグを管理」。キー env、値 dev。", iT("ec2-tags", "poc-tmp-1")),
+        C(devI.length >= 3 && devI.every((i) => i.state === "stopped"), "env=dev のインスタンスがすべて停止している", "l-co3", "開発用のインスタンスが、動きっぱなしです。夜間・休日に使わないものは停止すると、時間あたりのインスタンス料金が止まります（EBS の料金は残ります）。", "env=dev のタグの付いたインスタンス（3台）を、1台ずつ選んで「インスタンスを停止」します。", nextDev ? iT("ec2-stop", nextDev.name) : iT("ec2-stop", "dev-api-1")),
+        C(!!prodI && prodI.state !== "stopped", "本番の web-prod-1 は実行中のまま", "l-co3", "停止してよいのは、開発用（env=dev）だけです。本番を止めると、サービスが止まります。「タグで絞る」のは、本番を巻き込まないためでもあります。", "web-prod-1（env=prod）は、触りません。", iT("ec2-stop", "web-prod-1")),
+        C(!devNat, "使われていない NAT ゲートウェイ dev-nat を削除した", "l-co4", "dev-vpc の dev-nat は、停止した開発用のサーバー（dev-private）のためのものです。NAT ゲートウェイは、通信がなくても存在するだけで、時間あたりの料金がかかります。必要になったら作り直せます。", "NAT ゲートウェイの一覧で dev-nat を選び「NAT ゲートウェイを削除」します。", devNat ? [`[data-do="delete"][data-for="${devNat.id}"]`, `.aw-row[data-id="${devNat.id}"]`, `[data-page="vpc:nats"]`, `[data-svc="vpc"]`] : []),
+        C(idle.length === 0 && !!prodNat && S.vpc.eips.some((e) => e.id === prodNat.eip), "関連付けのない Elastic IP をすべて解放した（本番の NAT の IP は残る）", "l-co1", "関連付けのない Elastic IP は、使っていなくても料金がかかります。NAT ゲートウェイを削除しても、IP は自動では解放されません。NAT に付いている本番の IP は、解放できません（残す）。", "Elastic IP の一覧で、関連付けが「-」の行を選び、「Elastic IP アドレスの解放」を押します。", idle[0] ? [`[data-do="delete"][data-for="${idle[0].id}"]`, `.aw-row[data-id="${idle[0].id}"]`, `[data-page="vpc:eips"]`, `[data-svc="vpc"]`] : [`[data-page="vpc:eips"]`, `[data-svc="vpc"]`]),
+        C(!!prodNat && !!priv?.routes.some((x) => x.dest === "0.0.0.0/0" && x.target === prodNat.id), "本番の app-nat とその経路が残っている", "l-co4", "本番のプライベートサブネットは、app-nat を通ってインターネットに出ています。消すと、本番のサーバーが外に出られなくなります。", "app-nat と、private-rt の 0.0.0.0/0 → app-nat は、そのまま残します。", [`.aw-row[data-id="${prodNat?.id}"]`, `[data-page="vpc:nats"]`, `[data-svc="vpc"]`]),
+        C(!!gw && !!priv && gw.rtbs.includes(priv.id), "private-rt に S3 のゲートウェイ型エンドポイントが付いている", "l-co4", "本番のサーバーが S3 を使うたびに、NAT ゲートウェイを通ると、NAT で処理したデータ量に応じた料金が増えます。S3 宛ての通信は、ゲートウェイ型エンドポイントを通すと、NAT を通らず、NAT のデータ処理料金の対象にもなりません。", "VPC → エンドポイント →「エンドポイントを作成」。S3 の Gateway、VPC は app-vpc、ルートテーブルは private-rt。", T.form("vpce-create", "svc", "vpc:endpoints", "vpc:endpoints", "vpc")),
+        C(!!bud, "コスト予算があり、実績のアラート（メール）が入っている", "l-co1", "請求が増えても、気づくのが月末では遅すぎます。予算を作って、実績が予算額の一定の割合（例：80%）を超えたらメールが届くようにすると、早く気づけます。", "Budgets →「予算を作成」。コスト予算、アラートは「実際」でメールアドレスを入れます。", T.form("budget-create", "type", "budgets:list", "budgets:list", "budgets")),
       ];
     },
   },
