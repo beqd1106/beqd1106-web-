@@ -2,7 +2,7 @@
 // 他社のロゴ・画像は使わない（配置・配色の雰囲気・用語を合わせる）。お題と採点は train_dify_tasks.js。
 // つなぐ：ノード右端の「＋」→ブロックを選ぶと、そのノードの後ろに追加されてつながる。丸どうしのクリックでもつなげる。
 import { TASKS } from "./train_dify_tasks.js?v=3";
-import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=3";
+import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=4";
 let NAV = null, listOpen = false;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

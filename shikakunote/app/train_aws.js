@@ -1,8 +1,9 @@
 // 操作トレーニング（AWS・SAA）— マネジメントコンソールの「配置・流れ・用語・設定項目の名前」に合わせた練習用シミュレーター。
 // AWSのロゴ・サービスアイコン画像は使わない。実在のAWSには接続せず、すべてブラウザ内の擬似状態で動く。
 // サービスの画面（一覧・詳細・作成ウィザード）は部品として共通化してあり、お題は train_aws_tasks.js に足すだけで増やせる。
-import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn } from "./train_aws_tasks.js?v=3";
-import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=3";
+import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn } from "./train_aws_tasks.js?v=4";
+import { FILL } from "./train_aws_fill.js?v=1";
+import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=4";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ico = (d, w = 16) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -65,7 +66,7 @@ const ENGINES = { valkey: "Valkey", redis: "Redis OSS", memcached: "Memcached" }
 /* =====================================================================
    状態
    ===================================================================== */
-let coachT = 0;
+let coachT = 0, WANT = null;
 let S, task, root, saveKey, nav, sel = null, F = null, sideOpen = false, svcOpen = false, q = "", modal = null, grade = null, toastT = 0, reveal = -1, coachOpen = false, favOpen = false, listOpen = false, NAV = null, EXAM = "saa";
 const reg = (list) => list.filter((x) => !x.r || x.r === S.region);
 const regName = (r) => REGIONS.find((x) => x[0] === r)?.[1] || r;
@@ -1281,7 +1282,85 @@ function fieldDone(e) {
   const v = F.vals[k];
   return Array.isArray(v) ? v.length > 0 : v && typeof v === "object" ? Object.keys(v).length > 0 : v === true || (typeof v === "string" && v.trim() !== "") || typeof v === "number";
 }
+/* お題ごとの「入れる値」（train_aws_fill.js）に沿って、まだ合っていない最初の項目と、その値を案内する。
+   値は画面に出る文字（選択肢の表示名の一部・リソースの名前）で書いてあり、表示名に含まれていれば合っているとみなす */
+const optText = (o) => (o?.textContent || "").replace(/\s+/g, " ").trim();
+const hit = (label, value, want) => { const w = String(want); return value === w || label === w || label.includes(w); };
+// 完全に同じ名前を優先し、なければ「含む」で探す（「HTTP」で「HTTPS」を選ばないように）
+const pick = (items, lab, val, want) => { const w = String(want); return items.find((x) => val(x) === w || lab(x) === w) || items.find((x) => lab(x).includes(w)); };
+const fLabel = (f) => String(f.l || f.cl || f.k).replace(/\s*-\s*オプション$/, "");
+function wantStep(want) {
+  const wiz = root.querySelector(".aw-wiz"); if (!wiz) return null;
+  for (const [k, w] of Object.entries(want)) {
+    const box = wiz.querySelector(`[data-f="${k}"]`); if (!box || !visible(box)) continue;
+    const f = allFields(F.form).find((x) => x.k === k); if (!f) continue;
+    const lab = fLabel(f);
+    if (f.t === "text" || f.t === "num" || f.t === "area") {
+      const el = box.querySelector("input,textarea"); if (String(el?.value ?? "").trim() === String(w)) continue;
+      return { el, say: `「${lab}」に「${w}」と入力`, act: { kind: "type", v: String(w) } };
+    }
+    if (f.t === "sel" || f.t === "eip") {
+      const sel = box.querySelector("select"); const o = pick([...sel.options], optText, (x) => x.value, w);
+      if (o && sel.value === o.value) continue;
+      return { el: sel, say: `「${lab}」で「${w}」を選ぶ`, act: { kind: "select", v: String(w) } };
+    }
+    if (f.t === "radio") {
+      const o = pick([...box.querySelectorAll("input[type=radio]")], (x) => optText(x.closest("label")), (x) => x.value, w);
+      if (!o || o.checked) continue;
+      return { el: o.closest("label") || o, say: `「${lab}」で「${w}」を選ぶ`, act: { kind: "click" } };
+    }
+    if (f.t === "check") {
+      const c = box.querySelector("input[type=checkbox]"); if (!c || c.checked === !!w) continue;
+      return { el: c.closest("label") || c, say: `「${f.cl || lab}」のチェックを${w ? "入れる" : "外す"}`, act: { kind: "click" } };
+    }
+    if (f.t === "multi") {
+      for (const x of [].concat(w)) {
+        const o = pick([...box.querySelectorAll("input[type=checkbox]")], (i) => optText(i.closest("label")), (i) => i.value, x);
+        if (!o) { const q = box.querySelector("[data-mq]"); if (q) return { el: q, say: `「${lab}」の絞り込みに「${x}」と入力`, act: { kind: "type", v: String(x) } }; continue; }
+        if (o.checked) continue;
+        return { el: o.closest("label") || o, say: `「${lab}」で「${x}」にチェック`, act: { kind: "click" } };
+      }
+      continue;
+    }
+    if (f.t === "azmap") {
+      for (const [az, sn] of Object.entries(w)) {
+        const c = box.querySelector(`[data-azc="${az}"]`);
+        if (c && !c.checked) return { el: c.closest("label") || c, say: `「${az}」にチェック`, act: { kind: "click" } };
+        const sel = box.querySelector(`[data-azs="${az}"]`); if (!sel) continue;
+        const o = pick([...sel.options], optText, (x) => x.value, sn);
+        if (o && sel.value !== o.value) return { el: sel, say: `「${az}」のサブネットで「${sn}」を選ぶ`, act: { kind: "select", v: String(sn) } };
+      }
+      continue;
+    }
+    if (f.t === "grid") {
+      const rows = [...box.querySelectorAll(".aw-gr")].filter((r) => r.querySelector("[data-g],[data-gdel]") && r.querySelector("[data-gdel]"));
+      for (let j = 0; j < w.length; j++) {
+        const row = rows[j];
+        if (!row) { const add = box.querySelector("[data-gadd]"); return { el: add, say: `「${f.add}」を押す`, act: { kind: "click" } }; }
+        for (const [ck, cv] of Object.entries(w[j])) {
+          const el = row.querySelector(`[data-g$="|${ck}"]`); if (!el) continue;
+          const col = (el.getAttribute("aria-label") || ck);
+          if (el.tagName === "SELECT") { const o = pick([...el.options], optText, (x) => x.value, cv); if (o && el.value === o.value) continue; return { el, say: `「${col}」で「${cv}」を選ぶ`, act: { kind: "select", v: String(cv) } }; }
+          if (String(el.value).trim() === String(cv)) continue;
+          return { el, say: `「${col}」に「${cv}」と入力`, act: { kind: "type", v: String(cv) } };
+        }
+      }
+      // 要らない行が残っていれば削除する
+      if (rows.length > w.length) { const del = rows[w.length].querySelector("[data-gdel]"); return { el: del, say: `${w.length + 1}行目の「削除」を押す`, act: { kind: "click" } }; }
+      continue;
+    }
+  }
+  return null;
+}
 function resolveTarget(targets) {
+  if (F && WANT) {
+    let ws = null; try { ws = wantStep(WANT); } catch (e) { console.warn("nav", e); }
+    if (ws) return { ...ws, btn: true };
+    const bad = [...root.querySelectorAll(".aw-f.err")].find(visible);
+    if (bad) return { el: bad, err: true };
+    const nb = root.querySelector("#aw-next") || root.querySelector("#aw-submit");
+    return { el: nb, say: `${describe(nb)}${nb?.id === "aw-next" ? "（次の画面へ）" : ""}`, act: { kind: "click" } };
+  }
   if (F) {
     // 入力エラー（赤字）が出ている項目があれば、まずそこを直す
     const bad = [...root.querySelectorAll(".aw-f.err")].find(visible);
@@ -1306,14 +1385,18 @@ function updateCoach() {
   else if (!grade?.all) { n = total; t = "採点して確かめる"; how = "要件をすべて満たしたようです。上の「採点する」を押します。"; targets = ["#aw-grade"]; }
   else { n = total; t = "できた！"; how = "採点結果の「次のお題へ」から続けられます。"; targets = ["#aw-grade"]; }
   if (!hide && /^\[data-do="delete"\]/.test(targets[0] || "") && !/作り直|削除/.test(how)) how += "（作ったあとに直すには、削除して作り直します）";
-  const r = resolveTarget(targets);
+  WANT = null;
+  if (F && i >= 0 && !hide) { const fl = FILL[task.id]?.[i]; WANT = fl?.[F.id] || fl?.[F.form.as] || null; }
+  let r = resolveTarget(targets);
+  // 行を選び終えたのに先の案内がないとき：説明が「削除」なら、その行の「削除」へ進める
+  if (!F && r.el?.matches?.(".aw-row.on") && /削除/.test(how)) { const d = root.querySelector(`[data-do="delete"][data-for="${r.el.dataset.id}"]`); if (d && visible(d)) r = { el: d }; }
   const extra = F && r.off ? "（いま開いているのは別の画面です。「キャンセル」で戻ります）" : F && r.btn ? "（入力したら「次へ」または作成ボタンを押します）" : "";
   if (!on && !hide && i >= 0) how = "ナビはOFFです。要件を見ながら自分で進めます。";
   box.classList.toggle("open", coachOpen || listOpen);
   // 「直す」お題では、まだ見つけていない手順の中身は伏せる
   const steps = listOpen ? stepsHtml(checks, i, task.type === "fix" && reveal < 0) : "";
   // いまの操作（光らせる場所で何をするか）を一言で
-  const say = !on || !r.el || modal ? "" : r.off ? "「キャンセル」を押して、いまの画面を閉じる" : r.el.id === "aw-menu" ? "左上のメニュー（三本線）を開く" : describe(r.el);
+  const say = !on || !r.el || modal ? "" : r.say ? r.say : r.off ? "「キャンセル」を押して、いまの画面を閉じる" : r.el.id === "aw-menu" ? "左上のメニュー（三本線）を開く" : r.el.matches(".aw-row") ? `「${r.el.dataset.id}」の行を押して選ぶ` : describe(r.el);
   box.innerHTML = `<span class="aw-cn">${hide ? "調べる" : `次にやること ${Math.min(n, total)}/${total}`}</span><div class="aw-cb"><b>${esc(t)}</b>${say ? nowHtml(say, r.err ? "赤い字の説明に合わせて直し、もう一度「次へ」か作成ボタンを押す" : r.btn ? "入力・選択できたら「次へ」か作成ボタンを押す" : "") : ""}<p>${esc(how)}${on && !r.btn ? esc(extra) : ""}</p>
     <div class="aw-cbtns">${hide ? `<button type="button" class="aw-link" id="aw-reveal">ヒントを見る</button>` : ""}<button type="button" class="aw-link aw-more" id="aw-more" aria-expanded="${coachOpen}">${coachOpen ? "たたむ" : "続きを読む"}</button></div>${barHtml(listOpen)}${steps}</div>`;
   root.querySelectorAll(".aw-hl,.aw-hl2").forEach((e) => e.classList.remove("aw-hl", "aw-hl2"));
@@ -1321,6 +1404,7 @@ function updateCoach() {
     r.el.classList.add("aw-hl"); if (r.btn) (root.querySelector("#aw-next") || root.querySelector("#aw-submit"))?.classList.add("aw-hl2");
     if (r.el.closest(".aw-body")) r.el.scrollIntoView({ block: "nearest", inline: "nearest" });
     NAV?.point(r.el, say);
+    window.__trNav = { el: r.el, act: r.act || null, say }; // 自動の通し確認用
   } else NAV?.clear();
 }
 
@@ -1375,7 +1459,7 @@ function onInput(e) {
   if (!F) return;
   if (t.dataset.mq) { F.mq[t.dataset.mq] = t.value; render(); return; }
   if (t.dataset.v && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "radio" && t.type !== "checkbox"))) { F.vals[t.dataset.v] = t.value; F.touched[t.dataset.v] = 1; clearTimeout(coachT); coachT = setTimeout(updateCoach, 400); if (F.errs[t.dataset.v]) { delete F.errs[t.dataset.v]; t.closest(".aw-f")?.classList.remove("err"); t.closest(".aw-f")?.querySelector(".aw-err")?.remove(); t.removeAttribute("aria-invalid"); } return; }
-  if (t.dataset.g && t.tagName === "INPUT") setGrid(t.dataset.g, t.value, false);
+  if (t.dataset.g && t.tagName === "INPUT") { setGrid(t.dataset.g, t.value, false); clearTimeout(coachT); coachT = setTimeout(updateCoach, 400); }
 }
 function onChange(e) {
   const t = e.target;

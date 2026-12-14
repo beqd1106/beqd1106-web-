@@ -1,7 +1,7 @@
 // 操作トレーニング（WinActor）— シナリオ編集画面と同じ考え方（開始→ノードを上から下へ→終了、パレット・プロパティ・変数一覧）の練習用画面。
 // 他社の画像・ロゴは使わず、資格noteのデザインで作っている。お題 → ノードを置く → プロパティを設定 → 実行で自動採点。
 
-import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=3";
+import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=4";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 8);

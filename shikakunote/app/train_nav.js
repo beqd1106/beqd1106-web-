@@ -24,6 +24,8 @@ const STYLE = `
 .tn-tip::after{content:"";position:absolute;left:var(--ax,50%);width:10px;height:10px;background:#123B7A;transform:translateX(-50%) rotate(45deg)}
 .tn-tip.below::after{top:-5px}.tn-tip.above::after{bottom:-5px}
 .tn-now,.tn-now *{color:#fff !important}
+.tn-now b{display:inline !important;font-size:13.5px !important;font-weight:700;-webkit-line-clamp:unset !important;overflow:visible !important}
+.tn-now{max-height:none !important;-webkit-line-clamp:unset !important;overflow:visible !important}
 .tn-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:6px 0 4px;padding:7px 10px;border-radius:8px;background:#123B7A;color:#fff;font-weight:700;font-size:13.5px;line-height:1.45}
 .tn-now span{flex:none;font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.2) !important;border:0 !important;margin:0 !important}
 .tn-now small{flex-basis:100%;font-weight:500;font-size:11.5px;opacity:.85}
@@ -84,7 +86,7 @@ export function describe(el) {
 }
 // コーチに出す「いまの操作」（then＝そのあとにすること）
 export function nowHtml(say, then = "") {
-  return `<p class="tn-now"><span>いまの操作</span>${esc(say)}${then ? `<small>そのあと：${esc(then)}</small>` : ""}</p>`;
+  return `<div class="tn-now" role="status"><span>いまの操作</span><b>${esc(say)}</b>${then ? `<small>そのあと：${esc(then)}</small>` : ""}</div>`;
 }
 
 // 要素の種類から「何をするか」を決める
