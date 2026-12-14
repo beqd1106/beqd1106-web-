@@ -1,4 +1,5 @@
 import { handleNetabako } from "./_worker/netabako.js";
+import { handleTrainGate } from "./_worker/train_gate.js";
 
 /**
  * beqd1106-web — Cloudflare Worker
@@ -356,6 +357,11 @@ export default {
     // 社内SNS投稿アプリ「ネタ箱」（配信＋Apps Script への中継）
     if (url.pathname === "/netabako" || url.pathname.startsWith("/netabako/")) {
       return handleNetabako(request, env, url);
+    }
+
+    // 資格note の操作トレーニング（合言葉つきリンクの限定公開）
+    if (url.pathname.startsWith("/shikakunote/app/train")) {
+      return handleTrainGate(request, env, url);
     }
 
     // 静的アセット配信

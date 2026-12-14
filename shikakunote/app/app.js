@@ -351,7 +351,7 @@ async function viewHome() {
       </div>
     </section>
 
-    ${TRAIN_EXAMS.includes(e.key) ? `<a class="card press row" href="#/train" style="margin-top:16px;border:1.5px solid var(--orange)">
+    ${TRAIN_EXAMS.includes(e.key) && trainUnlocked() ? `<a class="card press row" href="#/train" style="margin-top:16px;border:1.5px solid var(--orange)">
       <span class="ic ic-orange" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none">${I.bolt}</span>
       <div style="flex:1;min-width:0"><b style="color:var(--navy)">操作トレーニング</b><div class="cap">画面と同じ手順で作って、自動で採点</div></div>${I.chev}</a>` : ""}
 
@@ -604,6 +604,9 @@ async function viewLesson(id) {
 /* ---------- 操作トレーニング（train.js を必要なときだけ読む） ---------- */
 const TRAIN_MOD = { dify: ["./train.js?v=7", "Dify"], wia: ["./train_wa.js?v=6", "WinActor"], saa: ["./train_aws.js?v=4", "AWS"], aws: ["./train_aws.js?v=4", "AWS"] };
 const TRAIN_EXAMS = Object.keys(TRAIN_MOD);
+// 操作トレーニングは限定公開：共有リンク（/shikakunote/app/train-open?k=…）を開いた端末だけに入口を出す
+const trainUnlocked = () => /(?:^|;\s*)sn_train_ok=1/.test(document.cookie);
+const TRAIN_LOCKED = `<h1 class="h-title" style="margin:4px 0 8px">操作トレーニング</h1><div class="card" style="padding:20px"><b style="color:var(--navy)">限定公開です</b><p class="cap" style="margin:8px 0 0">操作トレーニングは、共有されたリンクを知っている方だけが使えます。リンクを受け取っている方は、そのリンクから開いてください。一度開けば、この端末ではその後も使えます。</p></div>`;
 const TRAIN_INTRO = {
   Dify: "Difyのワークフロー編集画面と同じ配置・用語・手順で、ブロックを置いてつなぎ、設定して、テスト実行で自動採点します。",
   WinActor: "WinActorのシナリオ編集と同じ考え方（開始から終了へ上から下に並べる・パレット・プロパティ・変数一覧）で組み立て、実行で自動採点します。",
@@ -617,7 +620,10 @@ const TRAIN_FOOT = {
 async function viewTrain(id) {
   const e = examInfo();
   if (!TRAIN_EXAMS.includes(e.key)) return go("#/home");
-  const [modPath, tool] = TRAIN_MOD[e.key]; const m = await import(modPath);
+  const [modPath, tool] = TRAIN_MOD[e.key];
+  let m = null;
+  if (trainUnlocked()) { try { m = await import(modPath); } catch { document.cookie = "sn_train_ok=; Path=/shikakunote/app/; Max-Age=0"; } }
+  if (!m) { topbar("back", "#/home", "操作トレーニング"); tabbar("practice"); render(TRAIN_LOCKED); return; }
   if (!id) {
     topbar("back", "#/home", "操作トレーニング"); tabbar("practice");
     const ts = m.taskList(e.key);
