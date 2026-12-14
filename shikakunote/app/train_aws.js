@@ -2,7 +2,7 @@
 // AWSのロゴ・サービスアイコン画像は使わない。実在のAWSには接続せず、すべてブラウザ内の擬似状態で動く。
 // サービスの画面（一覧・詳細・作成ウィザード）は部品として共通化してあり、お題は train_aws_tasks.js に足すだけで増やせる。
 import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn } from "./train_aws_tasks.js?v=3";
-import { createNav, stepsHtml, barHtml, navOn, setNavOn } from "./train_nav.js?v=2";
+import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=3";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ico = (d, w = 16) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -65,6 +65,7 @@ const ENGINES = { valkey: "Valkey", redis: "Redis OSS", memcached: "Memcached" }
 /* =====================================================================
    状態
    ===================================================================== */
+let coachT = 0;
 let S, task, root, saveKey, nav, sel = null, F = null, sideOpen = false, svcOpen = false, q = "", modal = null, grade = null, toastT = 0, reveal = -1, coachOpen = false, favOpen = false, listOpen = false, NAV = null, EXAM = "saa";
 const reg = (list) => list.filter((x) => !x.r || x.r === S.region);
 const regName = (r) => REGIONS.find((x) => x[0] === r)?.[1] || r;
@@ -1098,7 +1099,7 @@ function openForm(id, ctx = null) {
   for (const f of allFields(form)) if (f.k && f.t !== "h" && f.t !== "info") vals[f.k] = typeof f.def === "function" ? f.def(ctx) : structuredClone(f.def ?? "");
   Object.assign(vals, form.init ? form.init(ctx) : {});
   if (!ctx) Object.assign(vals, structuredClone(task.defaults?.[id] || {}));
-  F = { id, form, ctx, step: 0, vals, errs: {}, mq: {} };
+  F = { id, form, ctx, step: 0, vals, errs: {}, mq: {}, touched: {} };
   nav = { svc: form.svc, page: form.page.split(":")[1] }; sideOpen = false; svcOpen = false; render(); scrollTop();
 }
 function validateStep(i) {
@@ -1275,11 +1276,20 @@ function runGrade() {
 /* ---------- コーチ（次の一手だけを示して、押す場所を光らせる） ---------- */
 const INTRO_KEY = "shikakunote.train.intro.aws";
 function visible(el) { return !!el && el.getClientRects().length > 0 && !el.closest("[hidden]"); }
+function fieldDone(e) {
+  const k = e.closest("[data-f]")?.dataset.f; if (!k || !F.touched?.[k]) return false;
+  const v = F.vals[k];
+  return Array.isArray(v) ? v.length > 0 : v && typeof v === "object" ? Object.keys(v).length > 0 : v === true || (typeof v === "string" && v.trim() !== "") || typeof v === "number";
+}
 function resolveTarget(targets) {
   if (F) {
+    // 入力エラー（赤字）が出ている項目があれば、まずそこを直す
+    const bad = [...root.querySelectorAll(".aw-f.err")].find(visible);
+    if (bad) return { el: bad, err: true };
     const mine = targets.filter((t) => t.includes(`[data-form="${F.form.as || F.id}"]`));
     if (!mine.length) return { el: root.querySelector("#aw-cancel"), off: true };
-    const el = mine.map((t) => root.querySelector(t)).find(visible);
+    // 触って値を入れた項目は済みとみなし、次の項目へ。全部済んだら「次へ」／作成ボタンへ進める
+    const el = mine.map((t) => root.querySelector(t)).filter(visible).find((e) => !fieldDone(e));
     return { el: el || root.querySelector("#aw-next") || root.querySelector("#aw-submit"), btn: !!el };
   }
   for (const t of targets) { const el = root.querySelector(t); if (!el) continue; if (visible(el) && !(el.closest(".aw-side") && el.getBoundingClientRect().right <= 0)) return { el }; if (el.closest(".aw-side")) return { el: root.querySelector("#aw-menu") }; }
@@ -1302,13 +1312,15 @@ function updateCoach() {
   box.classList.toggle("open", coachOpen || listOpen);
   // 「直す」お題では、まだ見つけていない手順の中身は伏せる
   const steps = listOpen ? stepsHtml(checks, i, task.type === "fix" && reveal < 0) : "";
-  box.innerHTML = `<span class="aw-cn">${hide ? "調べる" : `次にやること ${Math.min(n, total)}/${total}`}</span><div class="aw-cb"><b>${esc(t)}</b><p>${esc(how)}${on ? esc(extra) : ""}</p>
+  // いまの操作（光らせる場所で何をするか）を一言で
+  const say = !on || !r.el || modal ? "" : r.off ? "「キャンセル」を押して、いまの画面を閉じる" : r.el.id === "aw-menu" ? "左上のメニュー（三本線）を開く" : describe(r.el);
+  box.innerHTML = `<span class="aw-cn">${hide ? "調べる" : `次にやること ${Math.min(n, total)}/${total}`}</span><div class="aw-cb"><b>${esc(t)}</b>${say ? nowHtml(say, r.err ? "赤い字の説明に合わせて直し、もう一度「次へ」か作成ボタンを押す" : r.btn ? "入力・選択できたら「次へ」か作成ボタンを押す" : "") : ""}<p>${esc(how)}${on && !r.btn ? esc(extra) : ""}</p>
     <div class="aw-cbtns">${hide ? `<button type="button" class="aw-link" id="aw-reveal">ヒントを見る</button>` : ""}<button type="button" class="aw-link aw-more" id="aw-more" aria-expanded="${coachOpen}">${coachOpen ? "たたむ" : "続きを読む"}</button></div>${barHtml(listOpen)}${steps}</div>`;
   root.querySelectorAll(".aw-hl,.aw-hl2").forEach((e) => e.classList.remove("aw-hl", "aw-hl2"));
   if (r.el && !modal && on) {
     r.el.classList.add("aw-hl"); if (r.btn) (root.querySelector("#aw-next") || root.querySelector("#aw-submit"))?.classList.add("aw-hl2");
     if (r.el.closest(".aw-body")) r.el.scrollIntoView({ block: "nearest", inline: "nearest" });
-    NAV?.point(r.el, r.off ? "いまは別の画面です" : r.el.id === "aw-menu" ? "左のメニューを開く" : "");
+    NAV?.point(r.el, say);
   } else NAV?.clear();
 }
 
@@ -1316,6 +1328,7 @@ function updateCoach() {
 function goSvc(k, page) { nav = { svc: k, page: page || SVCS[k].nav.flatMap(([, it]) => it).find(([p]) => p !== "-")[0] }; sel = null; F = null; sideOpen = false; svcOpen = false; q = ""; render(); scrollTop(); }
 function onClick(e) {
   const b = (s) => e.target.closest(s);
+  const fk = F && e.target.closest?.("[data-f]")?.dataset.f; if (fk) F.touched[fk] = 1;
   let el;
   if (svcOpen && !b("#aw-svcbtn") && !b(".aw-svcs")) { svcOpen = false; if (!b("[data-svcgo]")) return render(); }
   if (b("[data-close]")) { modal = null; return render(); }
@@ -1361,7 +1374,7 @@ function onInput(e) {
   if (t.id === "aw-q") { q = t.value; svcOpen = false; render(); return; }
   if (!F) return;
   if (t.dataset.mq) { F.mq[t.dataset.mq] = t.value; render(); return; }
-  if (t.dataset.v && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "radio" && t.type !== "checkbox"))) { F.vals[t.dataset.v] = t.value; if (F.errs[t.dataset.v]) { delete F.errs[t.dataset.v]; t.closest(".aw-f")?.classList.remove("err"); t.closest(".aw-f")?.querySelector(".aw-err")?.remove(); t.removeAttribute("aria-invalid"); } return; }
+  if (t.dataset.v && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "radio" && t.type !== "checkbox"))) { F.vals[t.dataset.v] = t.value; F.touched[t.dataset.v] = 1; clearTimeout(coachT); coachT = setTimeout(updateCoach, 400); if (F.errs[t.dataset.v]) { delete F.errs[t.dataset.v]; t.closest(".aw-f")?.classList.remove("err"); t.closest(".aw-f")?.querySelector(".aw-err")?.remove(); t.removeAttribute("aria-invalid"); } return; }
   if (t.dataset.g && t.tagName === "INPUT") setGrid(t.dataset.g, t.value, false);
 }
 function onChange(e) {

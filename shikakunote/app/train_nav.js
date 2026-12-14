@@ -18,12 +18,15 @@ const ICO = {
 };
 const svg = (p, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 
-const CSS = `
+const STYLE = `
 .tn-tip[hidden],.tn-go[hidden]{display:none !important}
 .tn-tip{position:fixed;z-index:9000;pointer-events:none;background:#123B7A;color:#fff;font:700 13px/1.3 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;padding:7px 11px;border-radius:10px;box-shadow:0 6px 18px rgba(10,30,70,.28);white-space:nowrap;max-width:calc(100vw - 16px);overflow:hidden;text-overflow:ellipsis;transition:opacity .15s ease;animation:tnIn .2s ease}
 .tn-tip::after{content:"";position:absolute;left:var(--ax,50%);width:10px;height:10px;background:#123B7A;transform:translateX(-50%) rotate(45deg)}
 .tn-tip.below::after{top:-5px}.tn-tip.above::after{bottom:-5px}
-.tn-tip small{display:block;font-weight:500;font-size:11px;opacity:.85;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tn-now,.tn-now *{color:#fff !important}
+.tn-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:6px 0 4px;padding:7px 10px;border-radius:8px;background:#123B7A;color:#fff;font-weight:700;font-size:13.5px;line-height:1.45}
+.tn-now span{flex:none;font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.2) !important;border:0 !important;margin:0 !important}
+.tn-now small{flex-basis:100%;font-weight:500;font-size:11.5px;opacity:.85}
 .tn-go{position:fixed;z-index:9001;left:50%;transform:translateX(-50%);display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;background:#2D7FF0;color:#fff;font:700 13px/1 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;padding:10px 16px;box-shadow:0 6px 18px rgba(20,60,140,.32);cursor:pointer;animation:tnIn .2s ease}
 .tn-go:hover{background:#1E6AD6}.tn-go:active{transform:translateX(-50%) scale(.97)}.tn-go:focus-visible{outline:3px solid #9CC3FF;outline-offset:2px}
 .tn-go.top{top:calc(env(safe-area-inset-top,0px) + 64px)}.tn-go.bottom{bottom:calc(env(safe-area-inset-bottom,0px) + 20px)}
@@ -44,6 +47,45 @@ const CSS = `
 .tn-steps .todo{color:#6B7A90}
 @media (prefers-reduced-motion:reduce){.tn-tip,.tn-go,.tn-done{animation:none}}
 `;
+
+// 要素から「何をするか」の一言を作る（お題側で言葉を決めていないときに使う）
+const short = (t, n = 18) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; };
+function labelOf(el) {
+  // ラジオ・チェックは、1つ1つの選択肢ではなく、項目（グループ）の名前を使う
+  if (/^(radio|checkbox)$/.test(el.type || "")) {
+    const g = el.closest("[role=radiogroup],[role=group]")?.getAttribute("aria-label") || el.closest(".aw-f")?.querySelector(":scope > label, .aw-fl")?.textContent;
+    if (g) return short(g);
+  }
+  const id = el.id && el.ownerDocument.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+  const t = id?.textContent || el.getAttribute("aria-label") || el.closest("label")?.textContent
+    || el.closest("tr")?.querySelector("th")?.textContent
+    || el.closest(".aw-f,.dx-field,.field")?.querySelector("label,.aw-fl,.aw-label,b")?.textContent
+    || el.getAttribute("placeholder") || el.title;
+  return short(t);
+}
+export function describe(el) {
+  if (!el) return "";
+  // 一覧から選ぶ項目（チェック・ラジオ）は、絞り込み欄があっても「選ぶ」と案内する
+  if (!el.matches("input,select,textarea,button,a")) {
+    const pick = el.querySelector("input[type=checkbox],input[type=radio]");
+    if (pick) { const lab = labelOf(pick); return lab ? `「${lab}」で選ぶ` : "ここで選ぶ"; }
+  }
+  const a = actionOf(el);
+  const isField = /入力|選ぶ/.test(a) && (el.matches("input,select,textarea") || el.querySelector("input,select,textarea"));
+  if (isField) {
+    const f = el.matches("input,select,textarea") ? el : el.querySelector("input,select,textarea");
+    const lab = labelOf(f) || labelOf(el);
+    return lab ? `「${lab}」${a === "ここに入力" ? "に入力" : "を選ぶ"}` : a;
+  }
+  const txt = short(el.getAttribute("aria-label") || el.textContent || el.title);
+  if (!txt) return a;
+  if (el.matches("[role=tab],[data-np],[data-pt],[data-ft],.aw-chip")) return `「${txt}」を開く`;
+  return `「${txt}」を押す`;
+}
+// コーチに出す「いまの操作」（then＝そのあとにすること）
+export function nowHtml(say, then = "") {
+  return `<p class="tn-now"><span>いまの操作</span>${esc(say)}${then ? `<small>そのあと：${esc(then)}</small>` : ""}</p>`;
+}
 
 // 要素の種類から「何をするか」を決める
 function actionOf(el) {
@@ -81,7 +123,7 @@ function visibleRect(el) {
 let CUR = null;
 export function createNav() {
   CUR?.destroy();
-  if (!document.getElementById("tn-css")) { const s = document.createElement("style"); s.id = "tn-css"; s.textContent = CSS; document.head.appendChild(s); }
+  if (!document.getElementById("tn-css")) { const s = document.createElement("style"); s.id = "tn-css"; s.textContent = STYLE; document.head.appendChild(s); }
   document.querySelectorAll(".tn-tip,.tn-go,.tn-done").forEach((e) => e.remove());
   const tip = document.createElement("div"); tip.className = "tn-tip"; tip.hidden = true; tip.setAttribute("aria-hidden", "true");
   const go = document.createElement("button"); go.type = "button"; go.className = "tn-go"; go.hidden = true;
@@ -101,7 +143,7 @@ export function createNav() {
       go.hidden = false; return;
     }
     go.hidden = true;
-    tip.innerHTML = `${esc(actionOf(target))}${label ? `<small>${esc(label)}</small>` : ""}`;
+    tip.innerHTML = esc(label || describe(target));
     tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight, gap = 10;
     const cx = (v.left + v.right) / 2;
@@ -119,8 +161,8 @@ export function createNav() {
   go.addEventListener("click", () => { target?.scrollIntoView({ block: "center", inline: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); setTimeout(sched, 400); });
 
   return (CUR = {
-    // el：光らせた要素（なければ null）、sub：吹き出しの2行目（任意・短く）
-    point(el, sub = "") { target = el || null; label = sub; sched(); },
+    // el：光らせた要素（なければ null）、say：吹き出しの一言（省くと要素から作る）
+    point(el, say = "") { target = el || null; label = say; sched(); },
     clear() { target = null; sched(); },
     // 満たした目標の数が増えたら合図を出す（お題を開いた直後は出さない）
     progress(okN, total) {

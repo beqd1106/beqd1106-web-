@@ -2,6 +2,8 @@
 // 他社のロゴ・画像は使わない（配置・配色の雰囲気・用語を合わせる）。お題と採点は train_dify_tasks.js。
 // つなぐ：ノード右端の「＋」→ブロックを選ぶと、そのノードの後ろに追加されてつながる。丸どうしのクリックでもつなげる。
 import { TASKS } from "./train_dify_tasks.js?v=3";
+import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=3";
+let NAV = null, listOpen = false;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 8);
@@ -167,10 +169,15 @@ function updateCoach() {
   if (i >= 0) { const c = checks[i]; n = i + 1; step = { t: "目標：" + c.label, how: c.learn || c.hint, learn: "" }; targets = c.target || []; }
   else if (!lastRun?.all) { n = total; step = { t: "テスト実行で動かしてみる", how: "右上の「テスト実行」を押し、開いたパネルの「実行を開始」を押します。", learn: "テスト実行では、入力の例を使ってワークフローを最初から最後まで動かし、うまくできたかを採点します。" }; targets = ["#dx-start", "#dx-run"]; }
   else { n = total; step = { t: "クリア！", how: "テスト実行パネルの「次のお題へ」から続けられます。", learn: "" }; targets = ["#dx-next"]; }
-  box.innerHTML = `<div class="dx-step"><span class="dx-stepn">次にやること ${n}/${total}</span><b>${esc(step.t)}</b><p>${esc(step.how)}</p>${step.learn ? `<p class="dx-learn"><span>これは何？</span>${esc(step.learn)}</p>` : ""}</div>`;
+  const on = navOn();
+  NAV?.progress(okN, checks.length);
+  const intro = root.querySelector("#dx-intro"), tgt = on && (!intro || intro.hidden) ? targets.map((q) => root.querySelector(q)).find(visible) : null;
+  const say = tgt ? (tgt.matches(".dx-plus") ? "青い＋を押して、次のブロックを選ぶ" : tgt.matches(".dx-port") ? "この丸を押してから、つなぎ先のブロックを押す" : tgt.matches(".dx-node") ? "このブロックを押して、右の設定を開く" : describe(tgt)) : "";
+  if (!on && i >= 0) step.how = "ナビはOFFです。お題の説明を見ながら自分で組み立てます。";
+  box.innerHTML = `<div class="dx-step"><span class="dx-stepn">次にやること ${n}/${total}</span><b>${esc(step.t)}</b>${say ? nowHtml(say) : ""}<p>${esc(step.how)}</p>${step.learn ? `<p class="dx-learn"><span>これは何？</span>${esc(step.learn)}</p>` : ""}${barHtml(listOpen)}${listOpen ? stepsHtml(checks, i) : ""}</div>`;
+  box.querySelectorAll("[data-tn]").forEach((b) => (b.onclick = () => { if (b.dataset.tn === "list") listOpen = !listOpen; else setNavOn(!navOn()); updateCoach(); }));
   root.querySelectorAll(".dx-hl").forEach((e) => e.classList.remove("dx-hl"));
-  const tgt = targets.map((q) => root.querySelector(q)).find(visible);
-  if (tgt) { tgt.classList.add("dx-hl"); if (tgt.closest(".dx-canvas")) tgt.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); }
+  if (tgt) { tgt.classList.add("dx-hl"); if (tgt.closest(".dx-canvas")) tgt.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); NAV?.point(tgt, say); } else NAV?.clear();
 }
 
 /* ---------- 操作 ---------- */
@@ -365,7 +372,7 @@ let toastT, pend = 0;
 function toast(m) { const t = document.getElementById("toast"); if (!t) return; t.textContent = m; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
 function confirmInline(m) { const now = Date.now(); if (now - pend < 2500) { pend = 0; return true; } pend = now; toast(m + "（もう一度クリックで削除）"); return false; }
 function openTask(t) {
-  task = t; saveKey = "shikakunote.train." + t.id; sel = null; linkFrom = null; panel = null; selector = null; lastRun = null; zoom = 1;
+  task = t; saveKey = "shikakunote.train." + t.id; listOpen = false; NAV?.reset(); sel = null; linkFrom = null; panel = null; selector = null; lastRun = null; zoom = 1;
   try { G = JSON.parse(localStorage.getItem(saveKey)) || newGraph(); } catch { G = newGraph(); }
   relayout();
   render(); window.scrollTo(0, 0);
@@ -374,4 +381,4 @@ export function taskList() {
   let d = {}; try { d = JSON.parse(localStorage.getItem("shikakunote.train.done") || "{}"); } catch {}
   return TASKS.map((t) => ({ id: t.id, title: t.title, app: t.app, goal: t.goal, done: !!d[t.id] }));
 }
-export function mount(el, id) { root = el; root.classList.add("tr-full"); openTask(TASKS.find((t) => t.id === id) || TASKS[0]); }
+export function mount(el, id) { NAV = createNav(); root = el; root.classList.add("tr-full"); openTask(TASKS.find((t) => t.id === id) || TASKS[0]); }

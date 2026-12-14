@@ -1,7 +1,7 @@
 // 操作トレーニング（WinActor）— シナリオ編集画面と同じ考え方（開始→ノードを上から下へ→終了、パレット・プロパティ・変数一覧）の練習用画面。
 // 他社の画像・ロゴは使わず、資格noteのデザインで作っている。お題 → ノードを置く → プロパティを設定 → 実行で自動採点。
 
-import { createNav, stepsHtml, barHtml, navOn, setNavOn } from "./train_nav.js?v=2";
+import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=3";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 8);
@@ -52,11 +52,11 @@ const TASKS = [
       const set0 = S.flow.findIndex((n) => n.type === "変数値設定" && n.p.var === "合計" && n.p.value.trim() === "0");
       const calc = loop && find(loop.kids[0], (n) => n.type === "四則演算");
       return [
-        { ok: S.vars.some((v) => v.name === "合計"), label: "変数一覧に「合計」がある", hint: "画面上の「変数一覧」タブで「＋変数」から「合計」を追加します。" , target: ["#wa-vadd", "[data-ft=\"vars\"]"], learn: "変数は、値を一時的にしまっておく「箱」です。画面下の「変数一覧」タブを開き、「変数追加」を押して変数名に 合計 と入れます。" },
-        { ok: set0 >= 0, label: "変数値設定で 合計 に 0 を入れている", hint: "変数カテゴリの「変数値設定」を置き、プロパティで変数「合計」、値「0」にします。" , target: ["PROP:変数値設定:value", ".wa-node[data-type=\"変数値設定\"]", ".wa-item[data-t=\"変数値設定\"]", "[data-pt=\"ノード\"]"], learn: "「変数値設定」は、箱（変数）に値を入れるノードです。左のパレットの「変数」の中から選ぶと、フローチャートに入ります。右のプロパティで変数名「合計」、値「0」にします。" },
+        { ok: S.vars.some((v) => v.name === "合計"), label: "変数一覧に「合計」がある", hint: "画面上の「変数一覧」タブで「＋変数」から「合計」を追加します。" , target: ["VAR:合計", "#wa-vadd", "[data-ft=\"vars\"]"], learn: "変数は、値を一時的にしまっておく「箱」です。画面下の「変数一覧」タブを開き、「変数追加」を押して変数名に 合計 と入れます。" },
+        { ok: set0 >= 0, label: "変数値設定で 合計 に 0 を入れている", hint: "変数カテゴリの「変数値設定」を置き、プロパティで変数「合計」、値「0」にします。" , target: ["PROP:変数値設定:var=合計,value=0", ".wa-node[data-type=\"変数値設定\"]", ".wa-item[data-t=\"変数値設定\"]", "[data-pt=\"ノード\"]"], learn: "「変数値設定」は、箱（変数）に値を入れるノードです。左のパレットの「変数」の中から選ぶと、フローチャートに入ります。右のプロパティで変数名「合計」、値「0」にします。" },
         { ok: !!loop && set0 >= 0 && S.flow.indexOf(loop) > set0, label: "その下に繰り返しがある", hint: "0を入れてから繰り返すので、変数値設定の下に繰り返しを置きます。" , target: [".wa-node[data-type=\"繰り返し\"]", ".wa-item[data-t=\"繰り返し\"]", "[data-pt=\"ノード\"]"], learn: "「繰り返し」は、中に入れた処理を何回もくり返すノードです。パレットの「フロー」から選ぶと、いちばん下に追加されます。" },
-        { ok: loop?.p.mode === "回数" && String(loop.p.count).trim() === "10", label: "繰り返しの判定が「回数」10回", hint: "繰り返しのプロパティで判定を「回数」、回数を10にします。" , target: ["PROP:繰り返し:count", ".wa-node[data-type=\"繰り返し\"]"], learn: "繰り返しをクリックして、プロパティの判定条件を「回数」、回数を 10 にします。" },
-        { ok: !!calc && calc.p.var === "合計" && calc.p.left === "合計" && calc.p.op === "＋" && calc.p.right.trim() === "1", label: "繰り返しの中で 合計 ＝ 合計 ＋ 1", hint: "繰り返しの中の「＋」から四則演算を置き、結果の変数＝合計、合計 ＋ 1 にします。" , target: ["PROP:四則演算:right", ".wa-node[data-type=\"四則演算\"]", ".wa-box:has(> .wa-node[data-type=\"繰り返し\"]) > .wa-branches > .wa-branch:nth-child(1) > .wa-plus:not(.on)", ".wa-item[data-t=\"四則演算\"]"], learn: "繰り返しの中に計算を入れます。繰り返しの枠の中の「▼」をクリックしてから、パレットの「四則演算」を選びます。プロパティで 代入先＝合計、合計 ＋ 1 にします。" },
+        { ok: loop?.p.mode === "回数" && String(loop.p.count).trim() === "10", label: "繰り返しの判定が「回数」10回", hint: "繰り返しのプロパティで判定を「回数」、回数を10にします。" , target: ["PROP:繰り返し:mode=回数,count=10", ".wa-node[data-type=\"繰り返し\"]"], learn: "繰り返しをクリックして、プロパティの判定条件を「回数」、回数を 10 にします。" },
+        { ok: !!calc && calc.p.var === "合計" && calc.p.left === "合計" && calc.p.op === "＋" && calc.p.right.trim() === "1", label: "繰り返しの中で 合計 ＝ 合計 ＋ 1", hint: "繰り返しの中の「＋」から四則演算を置き、結果の変数＝合計、合計 ＋ 1 にします。" , target: ["PROP:四則演算:var=合計,left=合計,op=＋,right=1", ".wa-node[data-type=\"四則演算\"]", ".wa-box:has(> .wa-node[data-type=\"繰り返し\"]) > .wa-branches > .wa-branch:nth-child(1) > .wa-plus:not(.on)", ".wa-item[data-t=\"四則演算\"]"], learn: "繰り返しの中に計算を入れます。繰り返しの枠の中の「▼」をクリックしてから、パレットの「四則演算」を選びます。プロパティで 代入先＝合計、合計 ＋ 1 にします。" },
         { ok: run.vars["合計"] === "10", label: "実行後の合計が 10", hint: "上の項目がそろうと、実行後の合計が10になります。" , target: ["#wa-run"], learn: "ツールバーの「実行」を押すと、シナリオが上から順に動きます。合計が10になれば成功です。" },
       ];
     },
@@ -78,11 +78,11 @@ const TASKS = [
       const br = S.flow.find((n) => n.type === "分岐");
       const setN = br && find(br.kids[0], (n) => n.type === "Excel操作（値の設定）");
       return [
-        { ok: S.vars.some((v) => v.name === "金額"), label: "変数一覧に「金額」がある", hint: "変数一覧タブで「金額」を追加します。" , target: ["#wa-vadd", "[data-ft=\"vars\"]"], learn: "Excelから読んだ金額をしまう箱を作ります。「変数一覧」→「変数追加」→ 金額。" },
-        { ok: get?.p.cell.toUpperCase() === "B2" && get.p.var === "金額", label: "Excel操作（値の取得）で B2 → 金額", hint: "ライブラリタブのExcel操作（値の取得）で、セル B2、格納先の変数に金額を選びます。" , target: ["PROP:Excel操作（値の取得）:cell", ".wa-node[data-type=\"Excel操作（値の取得）\"]", ".wa-item[data-t=\"Excel操作（値の取得）\"]", "[data-pt=\"ライブラリ\"]"], learn: "「ライブラリ」は、Excelの読み書きなど細かい操作をまとめた部品です。パレットの「ライブラリ」タブ →「Excel操作（値の取得）」。プロパティでセル位置 B2、格納先 金額。" },
+        { ok: S.vars.some((v) => v.name === "金額"), label: "変数一覧に「金額」がある", hint: "変数一覧タブで「金額」を追加します。" , target: ["VAR:金額", "#wa-vadd", "[data-ft=\"vars\"]"], learn: "Excelから読んだ金額をしまう箱を作ります。「変数一覧」→「変数追加」→ 金額。" },
+        { ok: get?.p.cell.toUpperCase() === "B2" && get.p.var === "金額", label: "Excel操作（値の取得）で B2 → 金額", hint: "ライブラリタブのExcel操作（値の取得）で、セル B2、格納先の変数に金額を選びます。" , target: ["PROP:Excel操作（値の取得）:cell=B2,var=金額", ".wa-node[data-type=\"Excel操作（値の取得）\"]", ".wa-item[data-t=\"Excel操作（値の取得）\"]", "[data-pt=\"ライブラリ\"]"], learn: "「ライブラリ」は、Excelの読み書きなど細かい操作をまとめた部品です。パレットの「ライブラリ」タブ →「Excel操作（値の取得）」。プロパティでセル位置 B2、格納先 金額。" },
         { ok: !!br && S.flow.indexOf(br) > S.flow.indexOf(get), label: "取得の後に分岐がある", hint: "値を取ってから判定するので、取得の下に分岐を置きます。" , target: [".wa-node[data-type=\"分岐\"]", ".wa-item[data-t=\"分岐\"]", "[data-pt=\"ノード\"]"], learn: "「分岐」は、条件によって進む道を2つに分けるノードです。パレットの「ノード」タブ →「フロー」の分岐を選びます。" },
-        { ok: br?.p.var === "金額" && br.p.op === "＞" && br.p.value.trim() === "0", label: "分岐の条件式が 金額 ＞ 0", hint: "分岐のプロパティで、変数 金額、比較 ＞、値 0 にします。分岐は「真」になる条件だけを書きます。" , target: ["PROP:分岐:value", ".wa-node[data-type=\"分岐\"]"], learn: "分岐のプロパティで、真（条件が成り立つ）になる条件を 金額 ＞ 0 にします。偽の側は、真にならなかったときに進みます。" },
-        { ok: setN?.p.cell.toUpperCase() === "C2" && setN.p.value.trim() === "済", label: "真の側で C2 に「済」を書いている", hint: "分岐の「真」の中の「＋」から、Excel操作（値の設定）を置き、セル C2、値「済」にします。" , target: ["PROP:Excel操作（値の設定）:value", ".wa-node[data-type=\"Excel操作（値の設定）\"]", ".wa-box:has(> .wa-node[data-type=\"分岐\"]) > .wa-branches > .wa-branch:nth-child(1) > .wa-plus:not(.on)", ".wa-item[data-t=\"Excel操作（値の設定）\"]", "[data-pt=\"ライブラリ\"]"], learn: "条件が成り立ったときだけ書き込みます。分岐の「真」の下の「▼」をクリック →「ライブラリ」タブ →「Excel操作（値の設定）」。セル位置 C2、設定値 済。" },
+        { ok: br?.p.var === "金額" && br.p.op === "＞" && br.p.value.trim() === "0", label: "分岐の条件式が 金額 ＞ 0", hint: "分岐のプロパティで、変数 金額、比較 ＞、値 0 にします。分岐は「真」になる条件だけを書きます。" , target: ["PROP:分岐:var=金額,op=＞,value=0", ".wa-node[data-type=\"分岐\"]"], learn: "分岐のプロパティで、真（条件が成り立つ）になる条件を 金額 ＞ 0 にします。偽の側は、真にならなかったときに進みます。" },
+        { ok: setN?.p.cell.toUpperCase() === "C2" && setN.p.value.trim() === "済", label: "真の側で C2 に「済」を書いている", hint: "分岐の「真」の中の「＋」から、Excel操作（値の設定）を置き、セル C2、値「済」にします。" , target: ["PROP:Excel操作（値の設定）:cell=C2,value=済", ".wa-node[data-type=\"Excel操作（値の設定）\"]", ".wa-box:has(> .wa-node[data-type=\"分岐\"]) > .wa-branches > .wa-branch:nth-child(1) > .wa-plus:not(.on)", ".wa-item[data-t=\"Excel操作（値の設定）\"]", "[data-pt=\"ライブラリ\"]"], learn: "条件が成り立ったときだけ書き込みます。分岐の「真」の下の「▼」をクリック →「ライブラリ」タブ →「Excel操作（値の設定）」。セル位置 C2、設定値 済。" },
         { ok: runs[0]?.excel.C2 === "済" && runs[1]?.excel.C2 === "", label: "金額1200なら「済」、0なら空欄のまま", hint: "条件が逆だったり、偽の側に置いていると結果が合いません。" , target: ["#wa-run"], learn: "「実行」を押します。金額1200と0の2通りで自動チェックします。" },
       ];
     },
@@ -104,7 +104,7 @@ const TASKS = [
       return [
         { ok: !!ex, label: "例外処理ノードがある", hint: "フローカテゴリの「例外処理」を置きます（try・catchに当たるノード）。" , target: [".wa-item[data-t=\"例外処理\"]", "[data-pt=\"ノード\"]"], learn: "「例外処理」は、エラーが起きたときに別の処理へ切り替えるためのノードです（正常系でエラー → 異常系へ）。パレットの「フロー」から選びます。" },
         { ok: !!img, label: "正常系に画像マッチングがある", hint: "例外処理の「正常系」の中の「＋」から画像マッチングを置きます。" , target: [".wa-node[data-type=\"画像マッチング\"]", ".wa-box:has(> .wa-node[data-type=\"例外処理\"]) > .wa-branches > .wa-branch:nth-child(1) > .wa-plus:not(.on)", ".wa-item[data-t=\"画像マッチング\"]"], learn: "「画像マッチング」は、画面の中から登録した画像（ボタンなど）を探してクリックするノードです。例外処理の「正常系」の「▼」→ パレットの「アクション」の画像マッチング。" },
-        { ok: !!box && box.p.message.trim().length >= 4, label: "異常系に待機ボックスがあり、知らせる文が書いてある", hint: "「異常系」の中に待機ボックスを置き、メッセージに「登録ボタンが見つかりません」などと書きます。" , target: ["PROP:待機ボックス:message", ".wa-node[data-type=\"待機ボックス\"]", ".wa-box:has(> .wa-node[data-type=\"例外処理\"]) > .wa-branches > .wa-branch:nth-child(2) > .wa-plus:not(.on)", ".wa-item[data-t=\"待機ボックス\"]"], learn: "「待機ボックス」は、メッセージを出してOKを押すまで待つノードです。「異常系」の「▼」→「ユーザ」の待機ボックス。メッセージに知らせる文を書きます。" },
+        { ok: !!box && box.p.message.trim().length >= 4, label: "異常系に待機ボックスがあり、知らせる文が書いてある", hint: "「異常系」の中に待機ボックスを置き、メッセージに「登録ボタンが見つかりません」などと書きます。" , target: ["PROP:待機ボックス:message=*", ".wa-node[data-type=\"待機ボックス\"]", ".wa-box:has(> .wa-node[data-type=\"例外処理\"]) > .wa-branches > .wa-branch:nth-child(2) > .wa-plus:not(.on)", ".wa-item[data-t=\"待機ボックス\"]"], learn: "「待機ボックス」は、メッセージを出してOKを押すまで待つノードです。「異常系」の「▼」→「ユーザ」の待機ボックス。メッセージに知らせる文を書きます。" },
         { ok: run.shown.length > 0 && !run.error, label: "ボタンが見つからなくても止まらずに知らせる", hint: "画像マッチングを例外処理の外に置くと、エラーでシナリオが止まってしまいます。" , target: ["#wa-run"], learn: "「実行」を押します。ボタンが見つからない状況で、止まらずに知らせられれば成功です。" },
       ];
     },
@@ -124,10 +124,10 @@ const TASKS = [
       const inp = S.flow.findIndex((n) => n.type === "インプットボックス"), calc = S.flow.findIndex((n) => n.type === "四則演算"), box = S.flow.findIndex((n) => n.type === "待機ボックス");
       const c = S.flow[calc]?.p;
       return [
-        { ok: ["価格", "税込"].every((x) => S.vars.some((v) => v.name === x)), label: "変数一覧に「価格」と「税込」がある", hint: "変数一覧タブの「変数追加」で2つ登録します。" , target: ["#wa-vadd", "[data-ft=\"vars\"]"], learn: "入力された価格と、計算した税込をしまう箱を2つ作ります。「変数一覧」→「変数追加」で 価格 と 税込。" },
-        { ok: inp >= 0 && S.flow[inp].p.var === "価格", label: "インプットボックスの格納先が「価格」", hint: "インプットボックスのプロパティで、格納先に価格を選びます。" , target: ["PROP:インプットボックス:var", ".wa-node[data-type=\"インプットボックス\"]", ".wa-item[data-t=\"インプットボックス\"]"], learn: "「インプットボックス」は、実行中に人に値を入力してもらうノードです。パレットの「ユーザ」から選び、メッセージと格納先（価格）を設定します。" },
-        { ok: calc > inp && inp >= 0 && c?.var === "税込" && c.left === "価格" && c.op === "×" && c.right.trim() === "1.1", label: "その後の四則演算で 税込 ＝ 価格 × 1.1", hint: "入力を受けてから計算するので、インプットボックスの下に四則演算を置きます。" , target: ["PROP:四則演算:right", ".wa-node[data-type=\"四則演算\"]", ".wa-item[data-t=\"四則演算\"]"], learn: "「四則演算」は足し算・引き算・掛け算・割り算をするノードです。「変数」から選び、代入先＝税込、価格 × 1.1 にします。" },
-        { ok: box > calc && calc >= 0 && S.flow[box].p.message.trim().length >= 4, label: "最後に待機ボックスで知らせている", hint: "四則演算の下に待機ボックスを置き、メッセージを書きます。" , target: ["PROP:待機ボックス:message", ".wa-node[data-type=\"待機ボックス\"]", ".wa-item[data-t=\"待機ボックス\"]"], learn: "最後に「待機ボックス」で、計算が終わったことを知らせます。メッセージを書きます。" },
+        { ok: ["価格", "税込"].every((x) => S.vars.some((v) => v.name === x)), label: "変数一覧に「価格」と「税込」がある", hint: "変数一覧タブの「変数追加」で2つ登録します。" , target: ["VAR:価格,税込", "#wa-vadd", "[data-ft=\"vars\"]"], learn: "入力された価格と、計算した税込をしまう箱を2つ作ります。「変数一覧」→「変数追加」で 価格 と 税込。" },
+        { ok: inp >= 0 && S.flow[inp].p.var === "価格", label: "インプットボックスの格納先が「価格」", hint: "インプットボックスのプロパティで、格納先に価格を選びます。" , target: ["PROP:インプットボックス:var=価格", ".wa-node[data-type=\"インプットボックス\"]", ".wa-item[data-t=\"インプットボックス\"]"], learn: "「インプットボックス」は、実行中に人に値を入力してもらうノードです。パレットの「ユーザ」から選び、メッセージと格納先（価格）を設定します。" },
+        { ok: calc > inp && inp >= 0 && c?.var === "税込" && c.left === "価格" && c.op === "×" && c.right.trim() === "1.1", label: "その後の四則演算で 税込 ＝ 価格 × 1.1", hint: "入力を受けてから計算するので、インプットボックスの下に四則演算を置きます。" , target: ["PROP:四則演算:var=税込,left=価格,op=×,right=1.1", ".wa-node[data-type=\"四則演算\"]", ".wa-item[data-t=\"四則演算\"]"], learn: "「四則演算」は足し算・引き算・掛け算・割り算をするノードです。「変数」から選び、代入先＝税込、価格 × 1.1 にします。" },
+        { ok: box > calc && calc >= 0 && S.flow[box].p.message.trim().length >= 4, label: "最後に待機ボックスで知らせている", hint: "四則演算の下に待機ボックスを置き、メッセージを書きます。" , target: ["PROP:待機ボックス:message=*", ".wa-node[data-type=\"待機ボックス\"]", ".wa-item[data-t=\"待機ボックス\"]"], learn: "最後に「待機ボックス」で、計算が終わったことを知らせます。メッセージを書きます。" },
         { ok: run.vars["税込"] === "1100", label: "1000と入力したとき 税込 が 1100", hint: "掛け算の記号（×）と、1.1 の値を確かめます。" , target: ["#wa-run"], learn: "「実行」を押します。1000と入力された想定で、税込が1100になれば成功です。" },
       ];
     },
@@ -265,18 +265,58 @@ function showIntro() {
     <div class="wa-df"><button class="wa-tb wa-pri" id="wa-introok">はじめる</button></div></div>`;
   d.querySelector("#wa-introok").onclick = () => { try { localStorage.setItem(INTRO_KEY, "1"); } catch {} d.hidden = true; updateCoach(); };
 }
+// 光らせる先を決める。戻り値は { el, say }（say＝吹き出しと「いまの操作」に出す一言）
+// 目標の一覧は「先の段階ほど前」に並べてあり、いま画面で使える一番先の段階を案内する
+//  VAR:名前,名前 … 変数一覧で、まだ無い名前を入れる（空の行があればそこに入力、無ければ「変数追加」へ進む）
+//  PROP:ノード:キー=値,… … 選んでいるノードのプロパティで、まだ合っていない項目を順に（=* は空でなければよい）
 const PANE_TAB = { "wa-pal": "palette", "wa-flowpane": "flow", "wa-prop": "prop", "wa-func": "func" };
+const PANE_NAME = { palette: "パレット", flow: "フローチャート", prop: "プロパティ", func: "変数一覧・結果" };
+const norm = (v) => String(v ?? "").trim().toUpperCase();
+const PART = { var: "変数", left: "左の変数", op: "記号", right: "右の値", value: "値" };
+function propLabel(el) {
+  const base = el.closest("tr")?.querySelector("th")?.textContent.trim() || "設定";
+  // 1行に入力が2つ以上ある（条件式・計算式）ときは、どの欄かまで言う
+  const many = el.closest("td")?.querySelectorAll("[data-k]").length > 1;
+  return many ? `${base}の${PART[el.dataset.k] || "欄"}` : base;
+}
+function pickTarget(q, selNode) {
+  if (q.startsWith("VAR:")) {
+    const need = q.slice(4).split(",").find((x) => !S.vars.some((v) => v.name === x)); if (!need) return null;
+    const names = q.slice(4).split(",");
+    const blank = [...root.querySelectorAll("[data-vn]")].find((e) => !names.includes(e.value.trim()));
+    return blank ? { el: blank, say: `「変数名」に「${need}」と入力` } : null;
+  }
+  if (q.startsWith("PROP:")) {
+    const [, type, spec] = q.split(":"); if (selNode?.type !== type) return null;
+    for (const kv of spec.split(",")) {
+      const [k, want] = kv.split("="); const el = root.querySelector(`#wa-propbody [data-k="${k}"]`); if (!el) continue;
+      if (want === undefined) return { el, say: "" };
+      const ok = want === "*" ? el.value.trim().length >= 4 : norm(el.value) === norm(want);
+      if (ok) continue;
+      const lab = propLabel(el);
+      if (want === "*") return { el, say: `「${lab}」に知らせる文を入力` };
+      return { el, say: el.tagName === "SELECT" ? `「${lab}」で「${want}」を選ぶ` : `「${lab}」に「${want}」と入力` };
+    }
+    return null;
+  }
+  const el = root.querySelector(q); if (!el) return null;
+  const t = el.dataset.t || el.dataset.type;
+  let say = "";
+  if (el.matches(".wa-item")) say = `「${t}」を押して置く`;
+  else if (el.matches(".wa-node")) say = `「${t}」を押して設定を開く`;
+  else if (el.matches(".wa-plus")) say = "ここを押して、置く場所を決める";
+  else if (el.matches("[data-pt]")) say = `「${el.dataset.pt}」タブを開く`;
+  else if (el.matches("[data-ft]")) say = `「${el.textContent.trim()}」タブを開く`;
+  return { el, say };
+}
 function resolveTarget(list) {
   const selNode = sel && locate(sel)?.n;
   for (const q of list) {
-    let el;
-    if (q.startsWith("PROP:")) { const [, type, key] = q.split(":"); if (selNode?.type !== type) continue; el = root.querySelector(`#wa-propbody [data-k="${key}"]`); }
-    else el = root.querySelector(q);
-    if (!el) continue;
-    if (el.offsetParent !== null) return el;
+    const r = pickTarget(q, selNode); if (!r) continue;
+    if (r.el.offsetParent !== null) return r;
     // スマホで別のタブに隠れているときは、そのタブを光らせる
-    const pane = el.closest(".wa-pane"); const key = pane && Object.keys(PANE_TAB).find((c) => pane.classList.contains(c));
-    if (key) { const tab = root.querySelector(`[data-np="${PANE_TAB[key]}"]`); if (tab) return tab; }
+    const pane = r.el.closest(".wa-pane"); const key = pane && Object.keys(PANE_TAB).find((c) => pane.classList.contains(c));
+    if (key) { const tab = root.querySelector(`[data-np="${PANE_TAB[key]}"]`); if (tab) return { el: tab, say: `下の「${PANE_NAME[PANE_TAB[key]]}」タブを開く`, then: r.say }; }
   }
   return null;
 }
@@ -291,14 +331,16 @@ function updateCoach() {
   const on = navOn();
   NAV?.progress(checks.filter((c) => c.ok).length, total);
   if (!on && i >= 0) how = "ナビはOFFです。お題の説明を見ながら自分で組み立てます。";
-  box.innerHTML = `<span class="wa-cn">次にやること ${n}/${total}</span><div style="flex:1;min-width:0"><b>${esc(t)}</b><p>${esc(how)}</p>${barHtml(listOpen)}${listOpen ? stepsHtml(checks, i) : ""}</div>`;
+  const dlg = root.querySelector("#wa-dlg"), r = on && (!dlg || dlg.hidden) ? resolveTarget(targets) : null;
+  const say = r ? r.say || describe(r.el) : "";
+  box.innerHTML = `<span class="wa-cn">次にやること ${n}/${total}</span><div style="flex:1;min-width:0"><b>${esc(t)}</b>${say ? nowHtml(say, r.then) : ""}<p>${esc(how)}</p>${barHtml(listOpen)}${listOpen ? stepsHtml(checks, i) : ""}</div>`;
   box.querySelectorAll("[data-tn]").forEach((b) => (b.onclick = () => { if (b.dataset.tn === "list") listOpen = !listOpen; else setNavOn(!navOn()); updateCoach(); }));
   root.querySelectorAll(".wa-hl").forEach((e) => e.classList.remove("wa-hl"));
-  const dlg = root.querySelector("#wa-dlg"), el = on && (!dlg || dlg.hidden) ? resolveTarget(targets) : null;
+  const el = r?.el;
   if (el) {
     el.classList.add("wa-hl"); el.scrollIntoView({ block: "nearest", inline: "nearest" });
     // スマホで別のタブ（パレット・プロパティなど）を光らせたときは、まずそのタブを開くと伝える
-    NAV?.point(el, el.matches("[data-np]") ? "まずこのタブを開く" : "");
+    NAV?.point(el, say);
   } else NAV?.clear();
 }
 function listByPath(path) { if (path === "root") return S.flow; const [id, bi] = path.split(":"); return locate(id).n.kids[+bi]; }
