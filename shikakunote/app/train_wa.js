@@ -1,6 +1,8 @@
 // 操作トレーニング（WinActor）— シナリオ編集画面と同じ考え方（開始→ノードを上から下へ→終了、パレット・プロパティ・変数一覧）の練習用画面。
 // 他社の画像・ロゴは使わず、資格noteのデザインで作っている。お題 → ノードを置く → プロパティを設定 → 実行で自動採点。
 
+import { createNav, stepsHtml, barHtml, navOn, setNavOn } from "./train_nav.js?v=2";
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 8);
 
@@ -286,9 +288,18 @@ function updateCoach() {
   if (i >= 0 && !(i === total - 1 && !lastRun)) { n = i + 1; t = "目標：" + checks[i].label; how = checks[i].learn || checks[i].hint; targets = checks[i].target || []; }
   else if (!lastRun?.all) { n = total; t = "実行して確かめる"; how = "ツールバーの「実行」を押すと、シナリオが上から順に動き、下の「採点」タブに結果が出ます。"; targets = ["#wa-run"]; }
   else { n = total; t = "クリア！"; how = "下の「採点」タブの「次のお題へ」から続けられます。"; targets = ["#wa-next"]; }
-  box.innerHTML = `<span class="wa-cn">次にやること ${n}/${total}</span><div><b>${esc(t)}</b><p>${esc(how)}</p></div>`;
+  const on = navOn();
+  NAV?.progress(checks.filter((c) => c.ok).length, total);
+  if (!on && i >= 0) how = "ナビはOFFです。お題の説明を見ながら自分で組み立てます。";
+  box.innerHTML = `<span class="wa-cn">次にやること ${n}/${total}</span><div style="flex:1;min-width:0"><b>${esc(t)}</b><p>${esc(how)}</p>${barHtml(listOpen)}${listOpen ? stepsHtml(checks, i) : ""}</div>`;
+  box.querySelectorAll("[data-tn]").forEach((b) => (b.onclick = () => { if (b.dataset.tn === "list") listOpen = !listOpen; else setNavOn(!navOn()); updateCoach(); }));
   root.querySelectorAll(".wa-hl").forEach((e) => e.classList.remove("wa-hl"));
-  const el = resolveTarget(targets); if (el) { el.classList.add("wa-hl"); el.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  const dlg = root.querySelector("#wa-dlg"), el = on && (!dlg || dlg.hidden) ? resolveTarget(targets) : null;
+  if (el) {
+    el.classList.add("wa-hl"); el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // スマホで別のタブ（パレット・プロパティなど）を光らせたときは、まずそのタブを開くと伝える
+    NAV?.point(el, el.matches("[data-np]") ? "まずこのタブを開く" : "");
+  } else NAV?.clear();
 }
 function listByPath(path) { if (path === "root") return S.flow; const [id, bi] = path.split(":"); return locate(id).n.kids[+bi]; }
 function bind() {
@@ -315,7 +326,7 @@ function showHowto() {
   d.innerHTML = `<div class="wa-dbox"><div class="wa-dt"><span>お題：${esc(task.title)}</span><button class="wa-x" data-x>${ico("M6 6l12 12M18 6L6 18", 12)}</button></div>
     <div class="wa-db"><p>${esc(task.goal)}</p><ol>${task.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div>
     <div class="wa-df"><button class="wa-tb wa-pri" data-x>OK</button><button class="wa-tb" id="wa-reset">最初からやり直す</button></div></div>`;
-  d.querySelectorAll("[data-x]").forEach((b) => (b.onclick = () => (d.hidden = true)));
+  d.querySelectorAll("[data-x]").forEach((b) => (b.onclick = () => { d.hidden = true; updateCoach(); }));
   d.querySelector("#wa-reset").onclick = () => { S = { vars: [], flow: [] }; sel = null; insertAt = null; lastRun = null; persist(); render(); };
 }
 function varOpts(cur) { return `<option value="">（選択）</option>${S.vars.filter((v) => v.name).map((v) => `<option ${v.name === cur ? "selected" : ""}>${esc(v.name)}</option>`).join("")}`; }
@@ -346,7 +357,7 @@ function openProps(id) {
 }
 
 /* ---------- 実行と採点 ---------- */
-let lastRun = null;
+let lastRun = null, listOpen = false, NAV = null;
 function runTest() {
   const runs = (task.multi || [null]).map((m) => exec(task.env(m)));
   const checks = task.checks(S, runs[0], runs), okN = checks.filter((c) => c.ok).length, all = okN === checks.length;
@@ -356,12 +367,12 @@ function runTest() {
   if (runs[0].shown.length) {
     const d = root.querySelector("#wa-dlg"); d.hidden = false;
     d.innerHTML = `<div class="wa-dbox wa-msg"><div class="wa-dt"><span>待機ボックス</span></div><div class="wa-db">${esc(runs[0].shown[0])}</div><div class="wa-df"><button class="wa-tb wa-pri" data-x>OK</button></div></div>`;
-    d.querySelector("[data-x]").onclick = () => (d.hidden = true);
+    d.querySelector("[data-x]").onclick = () => { d.hidden = true; updateCoach(); };
   }
 }
 
 function openTask(t) {
-  task = t; saveKey = "shikakunote.train." + t.id; sel = null; insertAt = null; lastRun = null; ftab = "vars"; narrowPane = "flow"; palTab = "ノード";
+  task = t; saveKey = "shikakunote.train." + t.id; sel = null; insertAt = null; lastRun = null; listOpen = false; NAV?.reset(); ftab = "vars"; narrowPane = "flow"; palTab = "ノード";
   try { S = JSON.parse(localStorage.getItem(saveKey)) || { vars: [], flow: [] }; } catch { S = { vars: [], flow: [] }; }
   render(); window.scrollTo(0, 0);
 }
@@ -369,4 +380,4 @@ export function taskList() {
   let done = {}; try { done = JSON.parse(localStorage.getItem("shikakunote.train.done") || "{}"); } catch {}
   return TASKS.map((t) => ({ id: t.id, title: t.title, app: "WinActor", goal: t.goal, done: !!done[t.id] }));
 }
-export function mount(el, taskId) { root = el; root.classList.add("tr-full"); openTask(TASKS.find((t) => t.id === taskId) || TASKS[0]); }
+export function mount(el, taskId) { NAV = createNav(); root = el; root.classList.add("tr-full"); openTask(TASKS.find((t) => t.id === taskId) || TASKS[0]); }

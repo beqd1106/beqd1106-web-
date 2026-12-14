@@ -602,7 +602,7 @@ async function viewLesson(id) {
 }
 
 /* ---------- 操作トレーニング（train.js を必要なときだけ読む） ---------- */
-const TRAIN_MOD = { dify: ["./train.js?v=7", "Dify"], wia: ["./train_wa.js?v=5", "WinActor"], saa: ["./train_aws.js?v=3", "AWS"] };
+const TRAIN_MOD = { dify: ["./train.js?v=7", "Dify"], wia: ["./train_wa.js?v=6", "WinActor"], saa: ["./train_aws.js?v=4", "AWS"], aws: ["./train_aws.js?v=4", "AWS"] };
 const TRAIN_EXAMS = Object.keys(TRAIN_MOD);
 const TRAIN_INTRO = {
   Dify: "Difyのワークフロー編集画面と同じ配置・用語・手順で、ブロックを置いてつなぎ、設定して、テスト実行で自動採点します。",
@@ -620,19 +620,19 @@ async function viewTrain(id) {
   const [modPath, tool] = TRAIN_MOD[e.key]; const m = await import(modPath);
   if (!id) {
     topbar("back", "#/home", "操作トレーニング"); tabbar("practice");
-    const ts = m.taskList();
+    const ts = m.taskList(e.key);
     render(`<h1 class="h-title" style="margin:4px 0 4px">操作トレーニング</h1>
       <p class="cap" style="margin:0 0 16px">${TRAIN_INTRO[tool]}本物の画面の画像は使っていない練習用の画面です。</p>
       ${m.renderList ? `<div id="trlist"></div><p class="cap" style="margin-top:16px">${TRAIN_FOOT[tool]}</p>` : `<div class="stack">${ts.map((t, i) => `<a class="card press row" href="#/train/${t.id}"><span class="ic ${t.done ? "ic-green" : "ic-blue"}" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none">${t.done ? I.check : `<b>${i + 1}</b>`}</span><div style="flex:1;min-width:0"><b style="color:var(--navy)">${esc(t.title)}</b><div class="cap">${t.app === "workflow" ? "Workflow" : t.app === "chatflow" ? "Chatflow" : esc(t.app)}・${esc(t.goal)}</div></div>${I.chev}</a>`).join("")}</div>
       <p class="cap" style="margin-top:16px">${TRAIN_FOOT[tool]}</p>`}`);
-    if (m.renderList) m.renderList($("#trlist"));
+    if (m.renderList) m.renderList($("#trlist"), e.key);
     return;
   }
   topbar("back", "#/train", "操作トレーニング"); tabbar("practice");
   // エディタは画面いっぱいに使う（下のタブは隠す。ほかの画面に移ると tabbar() で戻る）
   $("#tabbar").style.display = "none";
   render(`<div id="trroot"></div>`);
-  m.mount($("#trroot"), id);
+  m.mount($("#trroot"), id, e.key);
 }
 
 /* ---------- 記録（カレンダー） ---------- */

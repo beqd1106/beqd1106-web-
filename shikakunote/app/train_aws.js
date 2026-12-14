@@ -2,6 +2,7 @@
 // AWSのロゴ・サービスアイコン画像は使わない。実在のAWSには接続せず、すべてブラウザ内の擬似状態で動く。
 // サービスの画面（一覧・詳細・作成ウィザード）は部品として共通化してあり、お題は train_aws_tasks.js に足すだけで増やせる。
 import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn } from "./train_aws_tasks.js?v=3";
+import { createNav, stepsHtml, barHtml, navOn, setNavOn } from "./train_nav.js?v=2";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ico = (d, w = 16) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -64,7 +65,7 @@ const ENGINES = { valkey: "Valkey", redis: "Redis OSS", memcached: "Memcached" }
 /* =====================================================================
    状態
    ===================================================================== */
-let S, task, root, saveKey, nav, sel = null, F = null, sideOpen = false, svcOpen = false, q = "", modal = null, grade = null, toastT = 0, reveal = -1, coachOpen = false, favOpen = false;
+let S, task, root, saveKey, nav, sel = null, F = null, sideOpen = false, svcOpen = false, q = "", modal = null, grade = null, toastT = 0, reveal = -1, coachOpen = false, favOpen = false, listOpen = false, NAV = null, EXAM = "saa";
 const reg = (list) => list.filter((x) => !x.r || x.r === S.region);
 const regName = (r) => REGIONS.find((x) => x[0] === r)?.[1] || r;
 const vpcOf = (id) => S.vpc.vpcs.find((v) => v.id === id);
@@ -1201,10 +1202,13 @@ function headerHTML() {
 }
 const favMain = () => [...task.svc, ...(task.svc.includes(nav.svc) ? [] : [nav.svc])];
 const favList = () => (favOpen ? [...favMain(), ...Object.keys(SVCS).filter((k) => !favMain().includes(k))] : favMain());
+// クラウドプラクティショナー（CLF）向け：基本の操作・料金・監視・セキュリティのお題だけ
+const CLF_IDS = ["a1", "a2", "a5", "a9", "a10", "a11", "a19", "a36", "a42"];
+const pool = () => (EXAM === "aws" ? TASKS.filter((t) => CLF_IDS.includes(t.id)) : TASKS);
 function taskBarHTML() {
-  const i = TASKS.indexOf(task);
+  const i = pool().indexOf(task);
   return `<div class="aw-task">
-    <div class="aw-tt"><span class="aw-tag ${task.type}">${ico(task.type === "fix" ? IC.wrench : IC.plus, 12)}${TYPES[task.type]}</span><b>お題 ${i + 1}/${TASKS.length}：${esc(task.title)}</b></div>
+    <div class="aw-tt"><span class="aw-tag ${task.type}">${ico(task.type === "fix" ? IC.wrench : IC.plus, 12)}${TYPES[task.type]}</span><b>お題 ${i + 1}/${pool().length}：${esc(task.title)}</b></div>
     <div class="aw-tbtns"><button type="button" class="aw-btn sm" id="aw-req" aria-label="要件と手順">${ico(IC.doc, 14)}<span class="aw-lg">要件と手順</span><span class="aw-sm">要件</span></button><button type="button" class="aw-btn sm aw-grade" id="aw-grade">${ico(IC.check, 14)}採点する</button></div>
     <div class="aw-coach" id="aw-coach" aria-live="polite"></div>
   </div>
@@ -1232,7 +1236,7 @@ function focusKey() { const a = document.activeElement; if (!a || !root.contains
 function restoreFocus(k) { if (!k) return; const el = root.querySelector(k); if (el) { el.focus({ preventScroll: true }); if (el.setSelectionRange && el.type !== "number") try { el.setSelectionRange(el.value.length, el.value.length); } catch {} } }
 
 /* ---------- 要件・採点・できた（ダイアログ） ---------- */
-const lessonLinks = (ids) => `<div class="aw-lessons">${ids.map((id) => `<a class="aw-lesson" href="#/lesson/${id}">${ico(IC.book, 15)}<span><small>${esc(id)}</small>${esc(LESSONS[id] || "レッスン")}</span>${ico(IC.chev, 14)}</a>`).join("")}</div>`;
+const lessonLinks = (ids) => EXAM !== "saa" ? "" : `<div class="aw-lessons">${ids.map((id) => `<a class="aw-lesson" href="#/lesson/${id}">${ico(IC.book, 15)}<span><small>${esc(id)}</small>${esc(LESSONS[id] || "レッスン")}</span>${ico(IC.chev, 14)}</a>`).join("")}</div>`;
 function modalHTML() {
   const close = `<button type="button" class="aw-ib" data-close aria-label="閉じる">${ico(IC.x)}</button>`;
   if (modal.kind === "intro") return `<div class="aw-modal" role="dialog" aria-modal="true" aria-labelledby="aw-mt"><div class="aw-mbox"><div class="aw-mh"><h2 id="aw-mt">はじめての方へ</h2></div><div class="aw-mb">
@@ -1252,11 +1256,11 @@ function modalHTML() {
   if (modal.kind === "reset") return `<div class="aw-modal" role="dialog" aria-modal="true" aria-labelledby="aw-mt"><div class="aw-mbox sm"><div class="aw-mh"><h2 id="aw-mt">最初からやり直しますか？</h2></div><div class="aw-mb"><p>このお題で作ったものはすべて消え、お題の最初の状態に戻ります。</p></div><div class="aw-mf"><button type="button" class="aw-btn aw-ghost" data-close>キャンセル</button><button type="button" class="aw-btn aw-danger" id="aw-resetok">やり直す</button></div></div></div>`;
   if (modal.kind === "del") return `<div class="aw-modal" role="dialog" aria-modal="true" aria-labelledby="aw-mt"><div class="aw-mbox sm"><div class="aw-mh"><h2 id="aw-mt">削除しますか？</h2></div><div class="aw-mb"><p>「${esc(modal.id)}」を削除します。この練習の中だけで消え、元に戻せません。</p>${modal.err ? `<p class="aw-err" role="alert">${ico(IC.ng, 14)}${esc(modal.err)}</p>` : ""}</div><div class="aw-mf"><button type="button" class="aw-btn aw-ghost" data-close>キャンセル</button>${modal.err ? "" : `<button type="button" class="aw-btn aw-danger" id="aw-delok">削除</button>`}</div></div></div>`;
   if (modal.kind === "res") {
-    const g = grade, next = TASKS[TASKS.indexOf(task) + 1];
+    const g = grade, next = pool()[pool().indexOf(task) + 1];
     return `<div class="aw-modal aw-side-modal" role="dialog" aria-modal="true" aria-labelledby="aw-mt"><div class="aw-mbox"><div class="aw-mh"><h2 id="aw-mt">採点結果</h2>${close}</div><div class="aw-mb">
       <div class="aw-score ${g.all ? "ok" : "ng"}">${ico(g.all ? IC.ok : IC.ng, 22)}<div><b>${g.all ? "できた！" : `あと ${g.checks.length - g.okN} 項目`}</b><span>${g.okN} / ${g.checks.length} 項目が要件どおり</span></div></div>
       ${g.all ? `<div class="aw-done"><h3 class="aw-h4">実務ではこう使う</h3><p>${esc(task.practice)}</p><h3 class="aw-h4">試験の観点</h3><ul class="aw-pts">${task.points.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><h3 class="aw-h4">関係するレッスン</h3>${lessonLinks(task.lessons)}</div>` : ""}
-      <ul class="aw-checks">${g.checks.map((c) => `<li class="${c.ok ? "ok" : "ng"}"><span class="aw-cm">${ico(c.ok ? IC.ok : IC.ng, 14)}${c.ok ? "OK" : "未達"}</span><div><b>${esc(c.label)}</b>${c.ok ? "" : `<p>${esc(c.hint)}</p>${c.lesson ? `<a class="aw-link" href="#/lesson/${c.lesson}">${ico(IC.book, 13)}レッスン「${esc(LESSONS[c.lesson] || c.lesson)}」で確かめる</a>` : ""}`}</div></li>`).join("")}</ul></div>
+      <ul class="aw-checks">${g.checks.map((c) => `<li class="${c.ok ? "ok" : "ng"}"><span class="aw-cm">${ico(c.ok ? IC.ok : IC.ng, 14)}${c.ok ? "OK" : "未達"}</span><div><b>${esc(c.label)}</b>${c.ok ? "" : `<p>${esc(c.hint)}</p>${c.lesson && EXAM === "saa" ? `<a class="aw-link" href="#/lesson/${c.lesson}">${ico(IC.book, 13)}レッスン「${esc(LESSONS[c.lesson] || c.lesson)}」で確かめる</a>` : ""}`}</div></li>`).join("")}</ul></div>
       <div class="aw-mf">${g.all ? (next ? `<button type="button" class="aw-btn aw-pri" id="aw-nexttask">次のお題へ：${esc(next.title)}</button>` : `<a class="aw-btn aw-pri" href="#/train">お題の一覧へ</a>`) : `<button type="button" class="aw-btn aw-pri" data-close>直しに戻る</button>`}</div></div></div>`;
   }
   return "";
@@ -1278,12 +1282,13 @@ function resolveTarget(targets) {
     const el = mine.map((t) => root.querySelector(t)).find(visible);
     return { el: el || root.querySelector("#aw-next") || root.querySelector("#aw-submit"), btn: !!el };
   }
-  for (const t of targets) { const el = root.querySelector(t); if (!el) continue; if (visible(el)) return { el }; if (el.closest(".aw-side")) return { el: root.querySelector("#aw-menu") }; }
+  for (const t of targets) { const el = root.querySelector(t); if (!el) continue; if (visible(el) && !(el.closest(".aw-side") && el.getBoundingClientRect().right <= 0)) return { el }; if (el.closest(".aw-side")) return { el: root.querySelector("#aw-menu") }; }
   return { el: null };
 }
 function updateCoach() {
   const box = root?.querySelector("#aw-coach"); if (!box) return;
-  const checks = task.checks(S), i = checks.findIndex((c) => !c.ok), total = checks.length;
+  const checks = task.checks(S), i = checks.findIndex((c) => !c.ok), total = checks.length, on = navOn();
+  NAV?.progress(checks.filter((c) => c.ok).length, total);
   let n, t, how, targets, hide = false;
   if (i >= 0) { n = i + 1; t = checks[i].label; how = checks[i].learn || checks[i].hint; targets = checks[i].target || [];
     // 「直す」お題は、原因を自分で探せるように、頼まれるまで答え（光らせる場所）を出さない
@@ -1293,11 +1298,18 @@ function updateCoach() {
   if (!hide && /^\[data-do="delete"\]/.test(targets[0] || "") && !/作り直|削除/.test(how)) how += "（作ったあとに直すには、削除して作り直します）";
   const r = resolveTarget(targets);
   const extra = F && r.off ? "（いま開いているのは別の画面です。「キャンセル」で戻ります）" : F && r.btn ? "（入力したら「次へ」または作成ボタンを押します）" : "";
-  box.classList.toggle("open", coachOpen);
-  box.innerHTML = `<span class="aw-cn">${hide ? "調べる" : `次にやること ${Math.min(n, total)}/${total}`}</span><div class="aw-cb"><b>${esc(t)}</b><p>${esc(how)}${esc(extra)}</p>
-    <div class="aw-cbtns">${hide ? `<button type="button" class="aw-link" id="aw-reveal">ヒントを見る</button>` : ""}<button type="button" class="aw-link aw-more" id="aw-more" aria-expanded="${coachOpen}">${coachOpen ? "たたむ" : "続きを読む"}</button></div></div>`;
+  if (!on && !hide && i >= 0) how = "ナビはOFFです。要件を見ながら自分で進めます。";
+  box.classList.toggle("open", coachOpen || listOpen);
+  // 「直す」お題では、まだ見つけていない手順の中身は伏せる
+  const steps = listOpen ? stepsHtml(checks, i, task.type === "fix" && reveal < 0) : "";
+  box.innerHTML = `<span class="aw-cn">${hide ? "調べる" : `次にやること ${Math.min(n, total)}/${total}`}</span><div class="aw-cb"><b>${esc(t)}</b><p>${esc(how)}${on ? esc(extra) : ""}</p>
+    <div class="aw-cbtns">${hide ? `<button type="button" class="aw-link" id="aw-reveal">ヒントを見る</button>` : ""}<button type="button" class="aw-link aw-more" id="aw-more" aria-expanded="${coachOpen}">${coachOpen ? "たたむ" : "続きを読む"}</button></div>${barHtml(listOpen)}${steps}</div>`;
   root.querySelectorAll(".aw-hl,.aw-hl2").forEach((e) => e.classList.remove("aw-hl", "aw-hl2"));
-  if (r.el && !modal) { r.el.classList.add("aw-hl"); if (r.btn) (root.querySelector("#aw-next") || root.querySelector("#aw-submit"))?.classList.add("aw-hl2"); if (r.el.closest(".aw-body")) r.el.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  if (r.el && !modal && on) {
+    r.el.classList.add("aw-hl"); if (r.btn) (root.querySelector("#aw-next") || root.querySelector("#aw-submit"))?.classList.add("aw-hl2");
+    if (r.el.closest(".aw-body")) r.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    NAV?.point(r.el, r.off ? "いまは別の画面です" : r.el.id === "aw-menu" ? "左のメニューを開く" : "");
+  } else NAV?.clear();
 }
 
 /* ---------- 操作（すべてここで受ける） ---------- */
@@ -1314,8 +1326,9 @@ function onClick(e) {
   if (b("#aw-grade")) return runGrade();
   if (b("#aw-reveal")) { reveal = task.checks(S).findIndex((c) => !c.ok); coachOpen = true; return updateCoach(); }
   if (b("#aw-more")) { coachOpen = !coachOpen; return updateCoach(); }
+  if ((el = b("[data-tn]"))) { if (el.dataset.tn === "list") listOpen = !listOpen; else setNavOn(!navOn()); return updateCoach(); }
   if (b("#aw-favmore")) { favOpen = !favOpen; return render(); }
-  if (b("#aw-nexttask")) { modal = null; return openTask(TASKS[TASKS.indexOf(task) + 1]); }
+  if (b("#aw-nexttask")) { modal = null; return openTask(pool()[pool().indexOf(task) + 1]); }
   if (b("#aw-delok")) { const P = PAGES[modal.page]; const r = P.rows().find((x) => P.id(x) === modal.id); const err = r && P.del(r); if (err) { modal.err = err; return render(); } modal = null; sel = null; persist(); render(); return toast("削除しました"); }
   if (b("#aw-menu")) { sideOpen = !sideOpen; return render(); }
   if (b("#aw-sideclose") || b("#aw-scrim")) { sideOpen = false; return render(); }
@@ -1369,7 +1382,7 @@ function onKey(e) {
 /* ---------- お題を開く ---------- */
 const firstPage = (svc) => SVCS[svc].nav.flatMap(([, it]) => it).find(([p]) => p !== "-")[0];
 function openTask(t) {
-  task = t; saveKey = "shikakunote.train." + t.id; sel = null; F = null; grade = null; reveal = -1; coachOpen = false; q = ""; sideOpen = false; svcOpen = false; favOpen = false;
+  task = t; saveKey = "shikakunote.train." + t.id; sel = null; F = null; grade = null; reveal = -1; coachOpen = false; listOpen = false; NAV?.reset(); q = ""; sideOpen = false; svcOpen = false; favOpen = false;
   try { S = JSON.parse(localStorage.getItem(saveKey)) || t.seed(); } catch { S = t.seed(); }
   fixState(S);
   nav = { svc: t.svc[0], page: firstPage(t.svc[0]) };
@@ -1377,25 +1390,27 @@ function openTask(t) {
   modal = !seen ? { kind: "intro" } : S.touched ? null : { kind: "req" };
   render(); window.scrollTo(0, 0);
 }
-export function taskList() {
+export function taskList(exam) {
+  if (exam) EXAM = exam === "aws" ? "aws" : "saa";
   let done = {}; try { done = JSON.parse(localStorage.getItem("shikakunote.train.done") || "{}"); } catch {}
-  return TASKS.map((t) => ({ id: t.id, title: t.title, app: t.app, goal: t.goal, cat: t.cat, level: t.level, type: t.type, done: !!done[t.id] }));
+  return pool().map((t) => ({ id: t.id, title: t.title, app: t.app, goal: t.goal, cat: t.cat, level: t.level, type: t.type, done: !!done[t.id] }));
 }
-export function mount(el, taskId) {
+export function mount(el, taskId, exam) {
+  EXAM = exam === "aws" ? "aws" : "saa"; NAV = createNav();
   root = el; root.classList.add("tr-full");
   root.addEventListener("click", onClick); root.addEventListener("input", onInput); root.addEventListener("change", onChange); root.addEventListener("keydown", onKey);
-  openTask(TASKS.find((t) => t.id === taskId) || TASKS[0]);
+  openTask(pool().find((t) => t.id === taskId) || pool()[0]);
 }
 
 /* ---------- お題の一覧（分類・レベル・型で絞り込み。30本以上でも探せるように） ---------- */
 let LF = { cat: "", level: "" };
-export function renderList(el) {
-  const ts = taskList(), doneN = ts.filter((t) => t.done).length;
+export function renderList(el, exam) {
+  const ts = taskList(exam), doneN = ts.filter((t) => t.done).length;
   const chip = (k, v, label, n) => `<button type="button" class="tl-chip ${LF[k] === v ? "on" : ""}" data-lf="${k}|${v}" aria-pressed="${LF[k] === v}">${esc(label)}${n != null ? `<span>${n}</span>` : ""}</button>`;
   const list = ts.filter((t) => (!LF.cat || inCat(t, LF.cat)) && (!LF.level || t.level === LF.level));
   el.innerHTML = `<div class="tl-prog cap">クリア ${doneN} / ${ts.length} 本</div>
     <div class="tl-filter" role="group" aria-label="分類で絞り込む">${chip("cat", "", "すべて", ts.length)}${CATS.map((c) => chip("cat", c, c, ts.filter((t) => inCat(t, c)).length)).filter((h, i) => ts.some((t) => inCat(t, CATS[i])) || LF.cat === CATS[i]).join("")}</div>
     <div class="tl-filter" role="group" aria-label="レベルで絞り込む">${chip("level", "", "全レベル")}${LEVELS.map((l) => chip("level", l, l)).join("")}</div>
-    <div class="stack">${list.map((t) => `<a class="card press row tl-item" href="#/train/${t.id}"><span class="tl-ic ${t.done ? "done" : t.type}">${t.done ? ico(IC.ok, 20) : `<b>${TASKS.findIndex((x) => x.id === t.id) + 1}</b>`}</span><div style="flex:1;min-width:0"><div class="tl-tags"><span class="tl-tag ${t.type}">${TYPES[t.type]}</span><span class="tl-tag">${esc(t.cat)}</span><span class="tl-tag">${esc(t.level)}</span>${t.done ? `<span class="tl-tag ok">クリア</span>` : ""}</div><b style="color:var(--navy)">${esc(t.title)}</b><div class="cap">${esc(t.goal)}</div></div>${ico(IC.chev, 18)}</a>`).join("") || `<p class="cap">この条件のお題はまだありません。</p>`}</div>`;
+    <div class="stack">${list.map((t) => `<a class="card press row tl-item" href="#/train/${t.id}"><span class="tl-ic ${t.done ? "done" : t.type}">${t.done ? ico(IC.ok, 20) : `<b>${pool().findIndex((x) => x.id === t.id) + 1}</b>`}</span><div style="flex:1;min-width:0"><div class="tl-tags"><span class="tl-tag ${t.type}">${TYPES[t.type]}</span><span class="tl-tag">${esc(t.cat)}</span><span class="tl-tag">${esc(t.level)}</span>${t.done ? `<span class="tl-tag ok">クリア</span>` : ""}</div><b style="color:var(--navy)">${esc(t.title)}</b><div class="cap">${esc(t.goal)}</div></div>${ico(IC.chev, 18)}</a>`).join("") || `<p class="cap">この条件のお題はまだありません。</p>`}</div>`;
   el.onclick = (e) => { const b = e.target.closest("[data-lf]"); if (!b) return; const [k, v] = b.dataset.lf.split("|"); LF[k] = v; renderList(el); };
 }
