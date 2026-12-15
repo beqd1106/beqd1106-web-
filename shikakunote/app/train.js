@@ -2,8 +2,12 @@
 // 他社のロゴ・画像は使わない（配置・配色の雰囲気・用語を合わせる）。お題と採点は train_dify_tasks.js。
 // つなぐ：ノード右端の「＋」→ブロックを選ぶと、そのノードの後ろに追加されてつながる。丸どうしのクリックでもつなげる。
 import { TASKS } from "./train_dify_tasks.js?v=4";
-import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=4";
+import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml, oopsHtml } from "./train_nav.js?v=6";
+import { bindKeys, createHistory, mod, typing, MODK, touchOnly } from "./train_keys.js?v=3";
 let NAV = null, listOpen = false;
+// 元に戻す・やり直しの履歴、コピーしたブロック、意図しない操作の案内
+const HIST = createHistory();
+let clip = null, oops = null, prevCk = null, earned = new Set();
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 8);
@@ -31,8 +35,8 @@ let G, task, root, saveKey, sel = null, linkFrom = null, panel = null, zoom = 1,
 const START = { x: 80, y: 340 };
 function newGraph() { return { nodes: [{ id: "n_start", type: "start", ...START, cfg: { fields: [] } }], edges: [] }; }
 // 重なっている（古い保存データなど）ときは、つながり順に横へ並べ直す
-function relayout() {
-  const ov = G.nodes.some((a, i) => G.nodes.some((b, j) => j > i && Math.abs(a.x - b.x) < NODE_W && Math.abs(a.y - b.y) < 90)) || G.nodes.some((n) => n.y < 300 && n.x < 360);
+function relayout(force) {
+  const ov = force || G.nodes.some((a, i) => G.nodes.some((b, j) => j > i && Math.abs(a.x - b.x) < NODE_W && Math.abs(a.y - b.y) < 90)) || G.nodes.some((n) => n.y < 300 && n.x < 360);
   if (!ov) return;
   const s = G.nodes.find((n) => n.type === "start"), col = new Map([[s.id, 0]]), q = [s];
   while (q.length) { const n = q.shift(); for (const e of G.edges.filter((x) => x.from === n.id)) if (!col.has(e.to)) { col.set(e.to, col.get(n.id) + 1); q.push(G.nodes.find((x) => x.id === e.to)); } }
@@ -62,7 +66,7 @@ function defaultCfg(t) {
   return { llm: { model: MODELS[0], system: "", user: "", context: "", temp: 0.7 }, knowledge: { query: "", kb: "", topk: 3 }, classifier: { input: "", classes: [{ title: "クラス 1", desc: "" }, { title: "クラス 2", desc: "" }] },
     answer: { text: "" }, output: { vars: [] }, http: { method: "GET", url: "", auth: "なし", onError: "なし", fallback: "" } }[t] || {};
 }
-const persist = () => { try { localStorage.setItem(saveKey, JSON.stringify(G)); } catch {} queueMicrotask(updateCoach); };
+const persist = () => { const j = JSON.stringify(G); try { localStorage.setItem(saveKey, j); } catch {} const ae = document.activeElement; HIST.push(j, !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)); queueMicrotask(updateCoach); };
 const icoTile = (t, s = 24) => `<span class="dx-ico" style="background:${TYPES[t].color};width:${s}px;height:${s}px">${svg(TYPES[t].icon, Math.round(s * 0.58))}</span>`;
 const chipVar = (v) => `<span class="dx-var"><i>{x}</i>${esc(v)}</span>`;
 
@@ -134,7 +138,8 @@ function render() {
       ${linkFrom ? `<div class="dx-linkbar">つなぎ先のブロックをクリック<button class="dx-btn" id="dx-cancel">やめる</button></div>` : ""}
       <div class="dx-ctrl">
         <button id="dx-zo" aria-label="縮小">${svg("M5 12h14")}</button><span id="dx-zoom">100%</span><button id="dx-zi" aria-label="拡大">${svg("M12 5v14M5 12h14")}</button>
-        <span class="dx-sep"></span><button id="dx-fit" aria-label="全体を表示">${svg("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")}</button>
+        <span class="dx-sep"></span><button id="dx-undo" aria-label="元に戻す" title="元に戻す（${MODK}+Z）">${svg("M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3")}</button><button id="dx-redo" aria-label="やり直し" title="やり直し（${MODK}+Y）">${svg("M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3")}</button>
+        <span class="dx-sep"></span><button id="dx-fit" aria-label="全体を表示" title="全体を表示（${MODK}+1）">${svg("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")}</button>
         <button id="dx-add" class="dx-addbtn">${svg("M12 5v14M5 12h14")}ブロック</button>
       </div>
       <aside class="dx-panel" id="dx-panel" ${panel ? "" : "hidden"}></aside>
@@ -235,6 +240,7 @@ function updateCoach() {
   else if (!lastRun?.all) { n = total; step = { t: `${runL()}で動かしてみる`, how: `右上の「${runL()}」を押し、開いたパネルの「実行を開始」を押します。`, learn: "テスト実行（チャットフローではプレビュー）では、入力の例を使ってワークフローを最初から最後まで動かし、うまくできたかを採点します。" }; targets = ["#dx-start", "#dx-run"]; }
   else { n = total; step = { t: "クリア！", how: "テスト実行パネルの「次のお題へ」から続けられます。", learn: "" }; targets = ["#dx-next"]; }
   const on = navOn();
+  detectOops(checks, i);
   NAV?.progress(okN, checks.length);
   const intro = root.querySelector("#dx-intro"), ready = on && (!intro || intro.hidden);
   const smart = ready && i >= 0 ? (() => { try { return smartStep(checks[i]); } catch { return null; } })() : null;
@@ -242,8 +248,10 @@ function updateCoach() {
   const sel2 = !smart && i >= 0 ? selectSay(tgt, checks[i].label) : null;
   const say = smart ? smart.say : sel2 ? sel2.say : tgt ? (tgt.matches(".dx-plus") ? "青い＋を押して、次のブロックを選ぶ" : tgt.matches(".dx-port") ? "この丸を押してから、つなぎ先のブロックを押す" : tgt.matches(".dx-node") ? "このブロックを押して、右の設定を開く" : describe(tgt)) : "";
   if (!on && i >= 0) step.how = "ナビはOFFです。お題の説明を見ながら自分で組み立てます。";
-  box.innerHTML = `<div class="dx-step"><span class="dx-stepn">次にやること ${n}/${total}</span><b>${esc(step.t)}</b>${say ? nowHtml(say) : ""}<p>${esc(step.how)}</p>${step.learn ? `<p class="dx-learn"><span>これは何？</span>${esc(step.learn)}</p>` : ""}${barHtml(listOpen)}${listOpen ? stepsHtml(checks, i) : ""}</div>`;
+  box.innerHTML = `<div class="dx-step">${oops && on ? oopsHtml(oops.msg, touchOnly ? "" : MODK + "+Z") : ""}<span class="dx-stepn">次にやること ${n}/${total}</span><b>${esc(step.t)}</b>${say && !(oops && on) ? nowHtml(say) : ""}<p>${esc(step.how)}</p>${step.learn ? `<p class="dx-learn"><span>これは何？</span>${esc(step.learn)}</p>` : ""}${barHtml(listOpen)}${listOpen ? stepsHtml(checks, i) : ""}</div>`;
+  box.querySelectorAll("[data-oops]").forEach((b) => (b.onclick = () => { if (b.dataset.oops === "undo") undo(); else { oops = null; updateCoach(); } }));
   box.querySelectorAll("[data-tn]").forEach((b) => (b.onclick = () => { if (b.dataset.tn === "list") listOpen = !listOpen; else setNavOn(!navOn()); updateCoach(); }));
+  if (oops && on) { const u = box.querySelector(".tn-undo"); root.querySelectorAll(".dx-hl").forEach((e) => e.classList.remove("dx-hl")); u.classList.add("dx-hl"); window.__trNav = { el: u, say: "まちがえたら、ここで1つ前に戻せます" }; NAV?.point(u, "まちがえたら、ここで1つ前に戻せます"); return; }
   root.querySelectorAll(".dx-hl").forEach((e) => e.classList.remove("dx-hl"));
   window.__trNav = tgt ? { el: tgt, say, act: (smart || sel2)?.act } : null;
   if (tgt) { tgt.classList.add("dx-hl"); if (tgt.closest(".dx-canvas")) tgt.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); NAV?.point(tgt, say); } else NAV?.clear();
@@ -256,6 +264,7 @@ function bind() {
   $("#dx-pub").onclick = () => toast(lastRun?.all ? "公開しました（練習用なので実際には公開されません）" : "テスト実行ですべての項目をクリアすると公開できます");
   $("#dx-gfold").onclick = () => { task._fold = !task._fold; render(); };
   $("#dx-cancel")?.addEventListener("click", () => { linkFrom = null; render(); });
+  $("#dx-undo").onclick = undo; $("#dx-redo").onclick = redo;
   $("#dx-zi").onclick = () => { zoom = Math.min(1.5, +(zoom + 0.1).toFixed(1)); drawEdges(); };
   $("#dx-zo").onclick = () => { zoom = Math.max(0.5, +(zoom - 0.1).toFixed(1)); drawEdges(); };
   $("#dx-fit").onclick = () => { const cv = $("#dx-cv"); const mx = Math.max(...G.nodes.map((n) => n.x + NODE_W)) + 60; zoom = Math.max(0.5, Math.min(1, +(cv.clientWidth / mx).toFixed(2))); drawEdges(); cv.scrollTo(0, 0); };
@@ -287,6 +296,58 @@ function addAfter(fromId, type) {
   if (from && outsOf(from).length === 1) { G.edges = G.edges.filter((e) => !(e.from === from.id && e.port === "out")); G.edges.push({ from: from.id, port: "out", to: n.id }); }
   sel = n.id; panel = "set"; selector = null; persist(); render();
   const cv = root.querySelector("#dx-cv"); cv.scrollTo({ left: Math.max(0, n.x * zoom - 80), top: Math.max(0, n.y * zoom - 120), behavior: "smooth" });
+}
+
+/* ---------- 本物と同じショートカット（Dify 1.21.0 の workflow/shortcuts/definitions.ts） ---------- */
+function delNode(id) { G.nodes = G.nodes.filter((y) => y.id !== id); G.edges = G.edges.filter((e) => e.from !== id && e.to !== id); if (sel === id) { sel = null; panel = null; } persist(); render(); }
+function restore(j, msg) {
+  G = JSON.parse(j); try { localStorage.setItem(saveKey, j); } catch {}
+  if (sel && !G.nodes.some((x) => x.id === sel)) { sel = null; panel = null; }
+  linkFrom = null; selector = null; oops = null; prevCk = null; render(); toast(msg);
+}
+function undo() { const j = HIST.undo(); if (j) restore(j, "元に戻しました"); else toast("これ以上は戻せません"); }
+function redo() { const j = HIST.redo(); if (j) restore(j, "やり直しました"); else toast("やり直せる操作はありません"); }
+function pasteNode(c) {
+  if (c.type === "start" || (TYPES[c.type].chat && task.app !== "chatflow") || (TYPES[c.type].wf && task.app !== "workflow")) return;
+  const n = { id: "n_" + uid(), type: c.type, x: c.x + 40, y: c.y + 40, cfg: JSON.parse(JSON.stringify(c.cfg)) };
+  while (G.nodes.some((m) => Math.abs(m.x - n.x) < 40 && Math.abs(m.y - n.y) < 60)) { n.x += 40; n.y += 40; }
+  G.nodes.push(n); sel = n.id; panel = "set"; persist(); render();
+}
+bindKeys("dify", (e) => {
+  if (!root?.isConnected || !root.querySelector(".dx")) return;
+  const k = (e.key || "").toLowerCase(), cur = sel && G.nodes.find((x) => x.id === sel);
+  if (mod(e) && k === "s") { e.preventDefault(); toast("下書きを保存しました（この練習では自動で保存されます）"); return; }
+  if (typing(e)) return;
+  if (mod(e) && !e.shiftKey && k === "z") { e.preventDefault(); undo(); }
+  else if (mod(e) && (k === "y" || (e.shiftKey && k === "z"))) { e.preventDefault(); redo(); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && cur && cur.type !== "start") { e.preventDefault(); delNode(cur.id); }
+  else if (mod(e) && k === "c" && cur && cur.type !== "start") { clip = { type: cur.type, cfg: cur.cfg, x: cur.x, y: cur.y }; toast("ブロックをコピーしました"); }
+  else if (mod(e) && k === "v" && clip) { e.preventDefault(); pasteNode(clip); }
+  else if (mod(e) && k === "d" && cur && cur.type !== "start") { e.preventDefault(); pasteNode({ type: cur.type, cfg: cur.cfg, x: cur.x, y: cur.y }); }
+  else if (mod(e) && k === "o") { e.preventDefault(); relayout(true); persist(); render(); toast("ブロックを整理しました"); }
+  else if (mod(e) && e.code === "Digit1") { e.preventDefault(); root.querySelector("#dx-fit")?.click(); }
+  else if (e.shiftKey && !mod(e) && (e.code === "Digit1" || e.code === "Digit5")) { zoom = e.code === "Digit1" ? 1 : 0.5; drawEdges(); }
+  else if (mod(e) && (e.key === "=" || e.key === "+" || e.key === ";")) { e.preventDefault(); root.querySelector("#dx-zi")?.click(); }
+  else if (mod(e) && e.key === "-") { e.preventDefault(); root.querySelector("#dx-zo")?.click(); }
+});
+// 意図しない操作の見つけ方：できていた目標が外れた／同じブロックを余分に置いた（いまの目標で増やす必要がない）
+function detectOops(checks, i) {
+  const counts = {}; G.nodes.forEach((x) => (counts[x.type] = (counts[x.type] || 0) + 1));
+  const oks = checks.map((c) => c.ok), sig = JSON.stringify(G);
+  const prev = prevCk; if (prev) oks.forEach((ok, j) => { if (ok && !prev.oks[j]) earned.add(j); });
+  prevCk = { oks, counts, sig };
+  if (oops) {
+    if (oops.kind === "dup" && (counts[oops.type] || 0) < oops.n) oops = null;
+    else if (oops.kind === "lost" && checks[oops.idx]?.ok) oops = null;
+  }
+  if (!prev || prev.sig === sig || oops) return;
+  const ae = document.activeElement, editing = !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && root.contains(ae);
+  const lost = editing ? -1 : oks.findIndex((ok, j) => !ok && prev.oks[j] && earned.has(j));
+  if (lost >= 0) { oops = { kind: "lost", idx: lost, msg: `いまの操作で、できていた「${checks[lost].label}」が外れました。まちがえたときは元に戻せます。` }; return; }
+  const c = checks[i], okN = oks.filter(Boolean).length, prevN = prev.oks.filter(Boolean).length;
+  const added = Object.keys(counts).find((t) => counts[t] > (prev.counts[t] || 0) && (prev.counts[t] || 0) >= 1);
+  const needed = (t) => !!c && ((c.target || []).some((q) => q.includes(`"${t}"`)) || c.label.includes(TYPES[t].name));
+  if (added && okN <= prevN && !needed(added)) oops = { kind: "dup", type: added, n: counts[added], msg: `「${TYPES[added].name}」が${counts[added]}つになりました。いまの目標では増やす必要はありません。1つでよければ元に戻します。` };
 }
 
 /* ---------- ブロック選択（検索・タブ・グループ） ---------- */
@@ -358,7 +419,7 @@ function openSettings(id) {
     <div class="dx-pb">${body}${outsOf(n).length ? sec("次のステップ", `<div class="dx-sub">${nexts || "このワークフローに次のブロックを追加します（ノード右端の＋）"}</div>`) : ""}</div>`;
   const $ = (q) => pn.querySelector(q), on = (q, ev, fn) => pn.querySelectorAll(q).forEach((el) => el.addEventListener(ev, () => { fn(el); persist(); refreshNode(n); }));
   $("[data-close]").onclick = () => { sel = null; panel = null; render(); };
-  $("#dx-del")?.addEventListener("click", () => { G.nodes = G.nodes.filter((y) => y.id !== n.id); G.edges = G.edges.filter((e) => e.from !== n.id && e.to !== n.id); sel = null; panel = null; persist(); render(); });
+  $("#dx-del")?.addEventListener("click", () => delNode(n.id));
   if (n.type === "start") {
     $("#dx-fadd").onclick = () => { c.fields.push({ name: "", type: "text" }); persist(); render(); };
     on("[data-fn]", "input", (el) => { c.fields[+el.dataset.fn].name = el.value.trim(); });
@@ -444,6 +505,7 @@ function openTask(t) {
   task = t; saveKey = "shikakunote.train." + t.id; listOpen = false; NAV?.reset(); sel = null; linkFrom = null; panel = null; selector = null; lastRun = null; zoom = 1;
   try { G = JSON.parse(localStorage.getItem(saveKey)) || newGraph(); } catch { G = newGraph(); }
   relayout();
+  HIST.reset(JSON.stringify(G)); oops = null; prevCk = null; earned = new Set(); clip = null;
   render(); window.scrollTo(0, 0);
 }
 export function taskList() {

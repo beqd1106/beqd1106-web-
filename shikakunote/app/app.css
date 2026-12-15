@@ -1094,7 +1094,9 @@ textarea.aw-in{resize:vertical}
 /* ステータスバー：灰色 */
 .wa-status{background:var(--w1);color:var(--wt);border-top:1px solid var(--w3);padding:3px 10px}
 .wa-serr{color:#C42B1C}
-@media (max-width:640px){.wa-toolbar .wa-ti:disabled,.wa-toolbar .wa-vsep,.wa-speed{display:none}.wa-ftool{display:none}}
+@media (max-width:640px){.wa-toolbar .wa-ti:disabled,.wa-toolbar .wa-vsep,.wa-speed{display:none}.wa-ftool{display:none}
+  /* スマホは「元に戻す・やり直し」と「実行」だけ。切り取り等はキーボードがある画面で */
+  #wa-cut,#wa-copy,#wa-paste,#wa-tdel{display:none}.wa-toolbar .wa-tg:has(> .wa-ti:not(:disabled):not(#wa-cut):not(#wa-copy):not(#wa-paste):not(#wa-tdel)){display:inline-flex}.wa-toolbar .wa-tg:not(:has(> .wa-ti:not(:disabled):not(#wa-cut):not(#wa-copy):not(#wa-paste):not(#wa-tdel))){display:none}}
 /* AWS：本物のコンソールの見た目に寄せる（公開デザイントークン Cloudscape visual refresh の色・角丸・文字サイズ。ロゴ・アイコン画像は使わない） */
 .aw{--a-nav:#161d26;--a-nav2:#161d26;--a-bg:#fff;--a-line:#c6c6cd;--a-line2:#8c8c94;--a-ink:#0f141a;--a-sub:#656871;--a-blue:#006ce0;--a-blue-soft:#f0fbff;--a-red:#db0000;--a-red-soft:#fff5f5;--a-green:#00802f;--a-green-soft:#effff1;--a-warn:#855900;
   --a-div:#ebebf0;--a-shadow:0 0 1px 1px #e9ebed,0 1px 8px 2px rgba(0,7,22,.12);

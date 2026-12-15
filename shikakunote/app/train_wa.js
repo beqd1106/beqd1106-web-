@@ -1,7 +1,11 @@
 // 操作トレーニング（WinActor）— シナリオ編集画面と同じ考え方（開始→ノードを上から下へ→終了、パレット・プロパティ・変数一覧）の練習用画面。
 // 他社の画像・ロゴは使わず、資格noteのデザインで作っている。お題 → ノードを置く → プロパティを設定 → 実行で自動採点。
 
-import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=4";
+import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml, oopsHtml } from "./train_nav.js?v=6";
+import { bindKeys, createHistory, mod, typing, MODK, touchOnly } from "./train_keys.js?v=3";
+// 元に戻す・やり直しの履歴、コピーしたノード、意図しない操作の案内
+const HIST = createHistory();
+let clip = null, oops = null, prevCk = null, earned = new Set();
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 8);
@@ -138,7 +142,7 @@ const TASKS = [
 let S, task, root, saveKey, sel = null, insertAt = null, tab = "flow", palTab = "ノード";
 function find(list, pred) { for (const n of list || []) { if (pred(n)) return n; for (const k of n.kids || []) { const r = find(k, pred); if (r) return r; } } return null; }
 function locate(id, list = S.flow) { for (let i = 0; i < list.length; i++) { const n = list[i]; if (n.id === id) return { list, i, n }; for (const k of n.kids || []) { const r = locate(id, k); if (r) return r; } } return null; }
-function persist() { try { localStorage.setItem(saveKey, JSON.stringify(S)); } catch {} queueMicrotask(() => updateCoach()); }
+function persist() { const j = JSON.stringify(S); try { localStorage.setItem(saveKey, j); } catch {} const ae = document.activeElement; HIST.push(j, !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)); queueMicrotask(() => updateCoach()); }
 
 /* ---------- 実行（シミュレーション） ---------- */
 function exec(env) {
@@ -230,8 +234,8 @@ function render() {
     <div class="wa-menu">${[["ファイル", "F"], ["表示", "V"], ["ツール", "T"], ["ヘルプ", "H"]].map(([m, k]) => `<span>${m}(<u>${k}</u>)</span>`).join("")}</div>
     <div class="wa-toolbar">
       <span class="wa-tg">${["M14 3v5h5M5 3h9l5 5v13H5z", "M3 7h6l2 2h10v10H3z", "M5 3h11l3 3v15H5zM8 3v5h8V3M8 14h8v7H8z"].map((d) => `<button class="wa-ti" disabled>${ico(d, 16)}</button>`).join("")}</span><span class="wa-vsep"></span>
-      <span class="wa-tg">${["M6 7a2 2 0 1 0 0-.01M6 17a2 2 0 1 0 0-.01M8 8l12 10M8 16L20 6", "M9 9h11v11H9zM5 15V4h11", "M8 4h8v3H8zM6 6H4v15h16V6h-2"].map((d) => `<button class="wa-ti" disabled>${ico(d, 16)}</button>`).join("")}<button class="wa-ti wa-del" disabled title="削除">${ico("M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0M9 9l6 6M15 9l-6 6", 16)}</button></span><span class="wa-vsep"></span>
-      <span class="wa-tg">${["M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3", "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"].map((d) => `<button class="wa-ti" disabled>${ico(d, 16)}</button>`).join("")}</span><span class="wa-vsep"></span>
+      <span class="wa-tg">${[["wa-cut", "切り取り", "X", "M6 7a2 2 0 1 0 0-.01M6 17a2 2 0 1 0 0-.01M8 8l12 10M8 16L20 6"], ["wa-copy", "コピー", "C", "M9 9h11v11H9zM5 15V4h11"], ["wa-paste", "貼り付け", "V", "M8 4h8v3H8zM6 6H4v15h16V6h-2"]].map(([id, l, k, d]) => `<button class="wa-ti" id="${id}" title="${l}（${MODK}+${k}）" aria-label="${l}" ${(id === "wa-paste" ? clip : sel) ? "" : "disabled"}>${ico(d, 16)}</button>`).join("")}<button class="wa-ti wa-del" id="wa-tdel" title="削除（Delete）" aria-label="削除" ${sel ? "" : "disabled"}>${ico("M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0M9 9l6 6M15 9l-6 6", 16)}</button></span><span class="wa-vsep"></span>
+      <span class="wa-tg"><button class="wa-ti" id="wa-undo" title="元に戻す（${MODK}+Z）" aria-label="元に戻す" ${HIST.canUndo() ? "" : "disabled"}>${ico("M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3", 16)}</button><button class="wa-ti" id="wa-redo" title="やり直し（${MODK}+Y）" aria-label="やり直し" ${HIST.canRedo() ? "" : "disabled"}>${ico("M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3", 16)}</button></span><span class="wa-vsep"></span>
       <span class="wa-tg"><button class="wa-ti" disabled title="記録">${ico("M12 12m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0", 16)}</button></span><span class="wa-vsep"></span>
       <span class="wa-tg"><button class="wa-ti wa-run" id="wa-run" title="実行">${ico("M7 4l13 8-13 8z", 16)}<span>実行</span></button><button class="wa-ti" disabled title="一時停止">${ico("M8 5v14M16 5v14", 16)}</button><button class="wa-ti" disabled title="停止">${ico("M6 6h12v12H6z", 16)}</button><select class="wa-speed" disabled title="実行速度"><option>+0</option></select></span>
       <span class="wa-task">お題 ${TASKS.indexOf(task) + 1}/${TASKS.length}<button class="wa-tb" id="wa-howto">手順</button></span>
@@ -331,13 +335,18 @@ function updateCoach() {
   else if (!lastRun?.all) { n = total; t = "実行して確かめる"; how = "ツールバーの「実行」を押すと、シナリオが上から順に動き、下の「採点」タブに結果が出ます。"; targets = ["#wa-run"]; }
   else { n = total; t = "クリア！"; how = "下の「採点」タブの「次のお題へ」から続けられます。"; targets = ["#wa-next"]; }
   const on = navOn();
+  detectOops(checks, i);
   NAV?.progress(checks.filter((c) => c.ok).length, total);
+  const ub = root.querySelector("#wa-undo"), rb = root.querySelector("#wa-redo"); if (ub) ub.disabled = !HIST.canUndo(); if (rb) rb.disabled = !HIST.canRedo();
   if (!on && i >= 0) how = "ナビはOFFです。お題の説明を見ながら自分で組み立てます。";
   const dlg = root.querySelector("#wa-dlg"), r = on && (!dlg || dlg.hidden) ? resolveTarget(targets) : null;
   const say = r ? r.say || describe(r.el) : "";
-  box.innerHTML = `<span class="wa-cn">次にやること ${n}/${total}</span><div style="flex:1;min-width:0"><b>${esc(t)}</b>${say ? nowHtml(say, r.then) : ""}<p>${esc(how)}</p>${barHtml(listOpen)}${listOpen ? stepsHtml(checks, i) : ""}</div>`;
+  const showOops = oops && on;
+  box.innerHTML = `<span class="wa-cn">次にやること ${n}/${total}</span><div style="flex:1;min-width:0">${showOops ? oopsHtml(oops.msg, touchOnly ? "" : MODK + "+Z") : ""}<b>${esc(t)}</b>${say && !showOops ? nowHtml(say, r.then) : ""}<p>${esc(how)}</p>${barHtml(listOpen)}${listOpen ? stepsHtml(checks, i) : ""}</div>`;
   box.querySelectorAll("[data-tn]").forEach((b) => (b.onclick = () => { if (b.dataset.tn === "list") listOpen = !listOpen; else setNavOn(!navOn()); updateCoach(); }));
+  box.querySelectorAll("[data-oops]").forEach((b) => (b.onclick = () => { if (b.dataset.oops === "undo") undo(); else { oops = null; updateCoach(); } }));
   root.querySelectorAll(".wa-hl").forEach((e) => e.classList.remove("wa-hl"));
+  if (showOops) { const u = box.querySelector(".tn-undo"); u.classList.add("wa-hl"); NAV?.point(u, "まちがえたら、ここで1つ前に戻せます"); return; }
   const el = r?.el;
   if (el) {
     el.classList.add("wa-hl"); el.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -345,10 +354,60 @@ function updateCoach() {
     NAV?.point(el, say);
   } else NAV?.clear();
 }
+/* ---------- 本物と同じ編集のショートカット（元に戻す・やり直し・切り取り・コピー・貼り付け・削除・上書き保存） ---------- */
+function flash(m) { const t = document.getElementById("toast"); if (!t) return; t.textContent = m; t.classList.add("show"); clearTimeout(flash.t); flash.t = setTimeout(() => t.classList.remove("show"), 1800); }
+function restore(j, msg) { S = JSON.parse(j); try { localStorage.setItem(saveKey, j); } catch {} if (sel && !find(S.flow, (x) => x.id === sel)) sel = null; insertAt = null; oops = null; prevCk = null; render(); flash(msg); }
+function undo() { const j = HIST.undo(); if (j) restore(j, "元に戻しました"); else flash("これ以上は戻せません"); }
+function redo() { const j = HIST.redo(); if (j) restore(j, "やり直しました"); else flash("やり直せる操作はありません"); }
+const reid = (n) => ({ ...JSON.parse(JSON.stringify(n)), id: "w_" + uid(), kids: n.kids ? n.kids.map((k) => k.map(reid)) : undefined });
+function editKey(kind) {
+  const loc = sel && locate(sel);
+  if (kind === "copy" && loc) { clip = JSON.parse(JSON.stringify(loc.n)); render(); flash("ノードをコピーしました"); }
+  else if (kind === "cut" && loc) { clip = JSON.parse(JSON.stringify(loc.n)); loc.list.splice(loc.i, 1); sel = null; persist(); render(); flash("ノードを切り取りました"); }
+  else if (kind === "del" && loc) { loc.list.splice(loc.i, 1); sel = null; persist(); render(); }
+  else if (kind === "paste" && clip) {
+    const n = reid(clip), at = insertAt ? { list: listByPath(insertAt.path), i: insertAt.i } : loc ? { list: loc.list, i: loc.i + 1 } : { list: S.flow, i: S.flow.length };
+    at.list.splice(at.i, 0, n); insertAt = null; sel = n.id; persist(); render(); flash("ノードを貼り付けました");
+  }
+}
+bindKeys("winactor", (e) => {
+  if (!root?.isConnected || !root.querySelector(".wa")) return;
+  const k = (e.key || "").toLowerCase();
+  if (mod(e) && k === "s") { e.preventDefault(); flash("上書き保存しました（この練習では自動で保存されます）"); return; }
+  if (typing(e)) return;
+  if (mod(e) && !e.shiftKey && k === "z") { e.preventDefault(); undo(); }
+  else if (mod(e) && (k === "y" || (e.shiftKey && k === "z"))) { e.preventDefault(); redo(); }
+  else if (mod(e) && k === "x" && sel) { e.preventDefault(); editKey("cut"); }
+  else if (mod(e) && k === "c" && sel) { editKey("copy"); }
+  else if (mod(e) && k === "v" && clip) { e.preventDefault(); editKey("paste"); }
+  else if (e.key === "Delete" && sel) { e.preventDefault(); editKey("del"); }
+});
+// 意図しない操作の見つけ方：できていた目標が外れた／同じノードを余分に置いた（いまの目標で増やす必要がない）
+function countTypes(list, out = {}) { for (const n of list) { out[n.type] = (out[n.type] || 0) + 1; for (const k of n.kids || []) countTypes(k, out); } return out; }
+function detectOops(checks, i) {
+  const counts = countTypes(S.flow), oks = checks.map((c) => c.ok), sig = JSON.stringify(S), prev = prevCk;
+  if (prev) oks.forEach((ok, j) => { if (ok && !prev.oks[j]) earned.add(j); });
+  prevCk = { oks, counts, sig };
+  if (oops) {
+    if (oops.kind === "dup" && (counts[oops.type] || 0) < oops.n) oops = null;
+    else if (oops.kind === "lost" && checks[oops.idx]?.ok) oops = null;
+  }
+  if (!prev || prev.sig === sig || oops) return;
+  const ae = document.activeElement, editing = !!ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && root.contains(ae);
+  // 「実行して確かめる」（最後の目標）は実行前は外れているのがふつうなので数えない
+  const lost = editing ? -1 : oks.findIndex((ok, j) => j < checks.length - 1 && !ok && prev.oks[j] && earned.has(j));
+  if (lost >= 0) { oops = { kind: "lost", idx: lost, msg: `いまの操作で、できていた「${checks[lost].label}」が外れました。まちがえたときは元に戻せます。` }; return; }
+  const c = checks[i], okN = oks.filter(Boolean).length, prevN = prev.oks.filter(Boolean).length;
+  const added = Object.keys(counts).find((t) => counts[t] > (prev.counts[t] || 0) && (prev.counts[t] || 0) >= 1);
+  const needed = (t) => !!c && ((c.target || []).some((q) => q.includes(t)) || c.label.includes(t));
+  if (added && okN <= prevN && !needed(added)) oops = { kind: "dup", type: added, n: counts[added], msg: `「${added}」が${counts[added]}つになりました。いまの目標では増やす必要はありません。1つでよければ元に戻します。` };
+}
 function listByPath(path) { if (path === "root") return S.flow; const [id, bi] = path.split(":"); return locate(id).n.kids[+bi]; }
 function bind() {
   const q = (s) => root.querySelector(s), qa = (s) => root.querySelectorAll(s);
   q("#wa-run").onclick = runTest;
+  q("#wa-undo").onclick = undo; q("#wa-redo").onclick = redo;
+  q("#wa-cut").onclick = () => editKey("cut"); q("#wa-copy").onclick = () => editKey("copy"); q("#wa-paste").onclick = () => editKey("paste"); q("#wa-tdel").onclick = () => editKey("del");
   q("#wa-howto").onclick = showHowto;
   qa("[data-np]").forEach((b) => (b.onclick = () => { narrowPane = b.dataset.np; render(); }));
   qa("[data-pt]").forEach((b) => (b.onclick = () => { palTab = b.dataset.pt; render(); }));
@@ -418,6 +477,7 @@ function runTest() {
 function openTask(t) {
   task = t; saveKey = "shikakunote.train." + t.id; sel = null; insertAt = null; lastRun = null; listOpen = false; NAV?.reset(); ftab = "vars"; narrowPane = "flow"; palTab = "ノード";
   try { S = JSON.parse(localStorage.getItem(saveKey)) || { vars: [], flow: [] }; } catch { S = { vars: [], flow: [] }; }
+  HIST.reset(JSON.stringify(S)); oops = null; prevCk = null; earned = new Set();
   render(); window.scrollTo(0, 0);
 }
 export function taskList() {

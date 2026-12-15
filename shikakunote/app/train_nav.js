@@ -26,6 +26,14 @@ const STYLE = `
 .tn-now,.tn-now *{color:#fff !important}
 .tn-now b{display:inline !important;font-size:13.5px !important;font-weight:700;-webkit-line-clamp:unset !important;overflow:visible !important}
 .tn-now{max-height:none !important;-webkit-line-clamp:unset !important;overflow:visible !important}
+.tn-oops{margin:6px 0 4px;padding:9px 11px;border-radius:10px;background:#FFF6E5;border:1.5px solid #F2A93B;color:#4A3200 !important;-webkit-line-clamp:unset !important;overflow:visible !important;max-height:none !important;display:block !important}
+.tn-oops b{display:block !important;font-size:13px !important;color:#8A4B00 !important}
+.tn-oops p{margin:3px 0 8px !important;font-size:12.5px !important;color:#4A3200 !important;display:block !important;-webkit-line-clamp:unset !important}
+.tn-oopsb{display:flex;gap:8px;flex-wrap:wrap}
+.tn-oopsb button{min-height:32px;padding:0 14px;border-radius:999px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.tn-undo{background:#C25E00;border:1.5px solid #C25E00;color:#fff !important}
+.tn-undo:hover{background:#A34F00}
+.tn-keep{background:#fff;border:1.5px solid #D9B98A;color:#6B4A12 !important}
 .tn-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:6px 0 4px;padding:7px 10px;border-radius:8px;background:#123B7A;color:#fff;font-weight:700;font-size:13.5px;line-height:1.45}
 .tn-now span{flex:none;font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.2) !important;border:0 !important;margin:0 !important}
 .tn-now small{flex-basis:100%;font-weight:500;font-size:11.5px;opacity:.85}
@@ -85,6 +93,10 @@ export function describe(el) {
   return `「${txt}」を押す`;
 }
 // コーチに出す「いまの操作」（then＝そのあとにすること）
+// 意図しない操作をしたときの「戻る」案内（元に戻す・このまま続ける）
+export function oopsHtml(msg, keyLabel) {
+  return `<div class="tn-oops" role="alert"><b>あれ？ いまの操作を確認</b><p>${esc(msg)}</p><div class="tn-oopsb"><button type="button" class="tn-undo" data-oops="undo">${keyLabel ? `元に戻す（${esc(keyLabel)}）` : "元に戻す"}</button><button type="button" class="tn-keep" data-oops="keep">このまま続ける</button></div></div>`;
+}
 export function nowHtml(say, then = "") {
   return `<div class="tn-now" role="status"><span>いまの操作</span><b>${esc(say)}</b>${then ? `<small>そのあと：${esc(then)}</small>` : ""}</div>`;
 }
