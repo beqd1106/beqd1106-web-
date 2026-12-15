@@ -1014,6 +1014,135 @@ textarea.aw-in{resize:vertical}
   .aw-cn{font-size:10.5px;padding:1px 6px}
   .aw-fav{padding:5px 10px}.aw-favl{display:none}
 }
+/* AWS：本物のコンソールの見た目に寄せる（公開デザイントークン Cloudscape visual refresh の色・角丸・文字サイズ。ロゴ・アイコン画像は使わない） */
+.aw{--a-nav:#161d26;--a-nav2:#161d26;--a-bg:#fff;--a-line:#c6c6cd;--a-line2:#8c8c94;--a-ink:#0f141a;--a-sub:#656871;--a-blue:#006ce0;--a-blue-soft:#f0fbff;--a-red:#db0000;--a-red-soft:#fff5f5;--a-green:#00802f;--a-green-soft:#effff1;--a-warn:#855900;
+  --a-div:#ebebf0;--a-shadow:0 0 1px 1px #e9ebed,0 1px 8px 2px rgba(0,7,22,.12);
+  font-family:"Open Sans","Helvetica Neue",Roboto,Arial,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif;font-size:14px;line-height:20px}
+.aw :focus-visible{outline:2px solid #006ce0;outline-offset:2px}
+/* 上のバー（黒に近い紺・高さ40） */
+.aw-top{height:40px;padding:0 8px;gap:6px}
+.aw-topb{height:30px;font-weight:400;color:#dedee3}
+.aw-topb:hover,.aw-topb[aria-expanded="true"]{background:none;border-color:transparent;color:#fff;text-decoration:underline}
+.aw-search input{height:30px;border:1px solid #656871;background:#161d26;border-radius:8px;color:#f9f9fa}
+.aw-search input:focus{border-color:#539fe5;outline:none}
+.aw-search>svg,.aw-search input::placeholder{color:#b4b4bb}
+.aw-region{color:#dedee3}
+.aw-region select{height:30px;border:none;background:#161d26;color:#dedee3;font-weight:400}
+.aw-region select:hover{color:#fff}
+.aw-ib:hover{background:rgba(255,255,255,.1)}
+/* お気に入りバー：本物と同じく上のバーの下に文字だけで並ぶ */
+.aw-fav{gap:2px;padding:0 8px;min-height:32px;background:#161d26;border-top:1px solid #424650;border-bottom:none}
+.aw-favl{color:#b4b4bb;font-weight:400;font-size:12px;margin-right:6px}
+.aw-chip{min-height:30px;padding:0 10px;border:none;border-radius:4px;background:none;color:#dedee3;font-weight:400;font-size:13px}
+.aw-chip:hover{color:#fff;text-decoration:underline;background:none}
+.aw-chip.dim{color:#b4b4bb;font-weight:400}
+.aw-chip.on{background:none;color:#fff;font-weight:700;box-shadow:inset 0 -2px 0 #539fe5}
+/* 左メニュー */
+.aw-side{border-right:1px solid #c6c6cd;padding:12px 0 24px}
+@media (min-width:901px){.aw-side{width:264px}}
+.aw-sideh{padding:4px 8px 12px 24px;font-size:18px;line-height:22px;color:#0f141a;border-bottom:1px solid #c6c6cd;margin-bottom:8px}
+.aw-sg{margin:16px 24px 4px;font-size:14px;color:#0f141a}
+.aw-nl{padding:4px 24px;min-height:28px;font-size:14px;color:#424650}
+.aw-nl:hover{background:none;color:#006ce0;text-decoration:underline}
+.aw-nl.on{background:none;box-shadow:none;color:#006ce0;font-weight:700}
+.aw-nl.off{color:#b4b4bb}
+/* 中身：白い地・コンテナは角丸16・影 */
+.aw-body{background:#fff}
+.aw-page{padding:16px 40px 56px}
+.aw-bc{font-size:14px;color:#656871;margin-bottom:12px;gap:6px}
+.aw-bc>span:first-child{color:#006ce0}
+.aw-bc svg{color:#8c8c94}
+.aw-h1{font-size:24px;line-height:30px;font-weight:700;color:#0f141a;margin:0 0 16px}
+.aw-h2{font-size:18px;line-height:22px;font-weight:700;color:#0f141a}
+.aw-h3{font-size:16px;font-weight:700;color:#0f141a}
+.aw-h4{font-size:14px;font-weight:700;color:#0f141a}
+.aw-cnt{font-weight:400;color:#656871}
+.aw-card{border:none;border-radius:16px;padding:16px 20px 20px;box-shadow:var(--a-shadow)}
+.aw-detail{border:none;box-shadow:var(--a-shadow)}
+.aw-sh{border-top:1px solid #c6c6cd;font-size:18px;font-weight:700;color:#0f141a}
+/* ボタン：角丸20・太字・青枠（主ボタンは青塗り） */
+.aw-btn{min-height:32px;padding:4px 20px;border:2px solid #006ce0;border-radius:20px;background:#fff;color:#006ce0;font-size:14px;font-weight:700;letter-spacing:.01em}
+.aw-btn:hover{background:#f0fbff;border-color:#002b66;color:#002b66}
+.aw-btn:active{transform:none;background:#d1f1ff}
+.aw-btn:disabled{border-color:#b4b4bb;color:#8c8c94;background:#fff}
+.aw-btn.sm{min-height:28px;padding:2px 14px;font-size:13px}
+.aw-pri{background:#006ce0;color:#fff}
+.aw-pri:hover{background:#002b66;border-color:#002b66;color:#fff}
+.aw-pri:disabled{background:#ebebf0;border-color:#ebebf0;color:#8c8c94}
+.aw-danger{border-color:#db0000;color:#db0000}
+.aw-danger:hover{background:#fff5f5;border-color:#db0000;color:#db0000}
+.aw-ghost{border-color:transparent}
+.aw-ghost:hover{background:#f0fbff;border-color:transparent}
+.aw-grade{background:#ff9900;border-color:#ff9900;color:#0f141a}
+.aw-grade:hover{background:#ec7211;border-color:#ec7211;color:#0f141a}
+.aw-link{font-weight:400;color:#006ce0}
+.aw-link:hover{color:#002b66}
+/* 表：見出しは白地・太字、線は細く */
+.aw-tw{border:none;border-radius:0;margin:0 -20px;width:calc(100% + 40px)}
+.aw-tbl{font-size:14px}
+.aw-tbl th{background:#fff;color:#424650;font-size:14px;font-weight:700;padding:8px 20px 8px 12px;border-bottom:1px solid #c6c6cd}
+.aw-tbl th:first-child,.aw-tbl td:first-child{padding-left:20px}
+.aw-tbl td{padding:8px 12px;border-bottom:1px solid #ebebf0}
+.aw-sel input{width:16px;height:16px;accent-color:#006ce0}
+.aw-row:hover td{background:#f3f3f7}
+.aw-row.on td{background:#f0fbff;box-shadow:inset 0 1px 0 #006ce0,inset 0 -1px 0 #006ce0}
+.aw-row.on td:first-child{box-shadow:inset 0 1px 0 #006ce0,inset 0 -1px 0 #006ce0,inset 1px 0 0 #006ce0}
+.aw-row.on td:last-child{box-shadow:inset 0 1px 0 #006ce0,inset 0 -1px 0 #006ce0,inset -1px 0 0 #006ce0}
+.aw-st{font-weight:400;font-size:14px}
+.aw-kv dt{font-size:14px;font-weight:700;color:#0f141a}
+.aw-kv dd{color:#0f141a}
+.aw-pre{background:#fff;border-color:#c6c6cd;font-family:Monaco,Menlo,Consolas,"Courier Prime",Courier,"BIZ UDGothic",monospace}
+/* 入力欄・選択肢 */
+.aw-lab{font-size:14px;font-weight:700;color:#0f141a;margin-bottom:2px}
+.aw-lab i,.aw-lab em{font-weight:400;color:#656871}
+.aw-desc{font-size:12px;line-height:16px;color:#656871;margin:0 0 4px}
+.aw-in{min-height:32px;padding:4px 12px;border:1px solid #8c8c94;border-radius:8px;font-size:14px}
+.aw-in:focus{border-color:#006ce0;box-shadow:0 0 0 1px #006ce0}
+select.aw-in{padding-right:28px}
+.aw-f{margin-bottom:20px}
+.aw-f.err .aw-in{border-color:#db0000;border-left-width:8px}
+.aw-err{font-weight:400;font-size:12px;color:#db0000}
+.aw-tile{border:1px solid #c6c6cd;border-radius:8px;padding:12px 16px}
+.aw-tile:hover{border-color:#424650}
+.aw-tile.on{border-color:#006ce0;background:#f0fbff;box-shadow:inset 0 0 0 1px #006ce0}
+.aw-tile b{font-size:14px;font-weight:400}
+.aw-tile.on b{font-weight:700}
+.aw-tile input,.aw-chk input,.aw-mi input{width:16px;height:16px;accent-color:#006ce0}
+.aw-chk{font-weight:400}
+.aw-mlist{border:1px solid #c6c6cd;border-radius:8px}
+.aw-mi{border-bottom-color:#ebebf0}
+.aw-mi:hover{background:#f3f3f7}
+.aw-mi.on{background:#f0fbff}
+.aw-azr{border:1px solid #c6c6cd;border-radius:8px}
+.aw-azr.on{border-color:#006ce0;background:#f0fbff}
+.aw-gr{border-bottom-color:#ebebf0}
+.aw-gh span{font-size:14px;color:#0f141a}
+/* お知らせ（情報・注意） */
+.aw-info{border:2px solid #006ce0;border-radius:12px;background:#f0fbff;padding:8px 16px}
+.aw-info.warn{border:2px solid #855900;background:#fffef0}
+/* ウィザードの左の手順 */
+.aw-steps li{border-left:none;padding:0 0 12px 0;border-bottom:1px solid #ebebf0;margin-bottom:12px}
+.aw-steps small{font-size:12px;color:#656871;font-weight:400}
+.aw-steps li>*{padding:0;color:#8c8c94;font-size:14px}
+.aw-steps li.cur>*{color:#0f141a;font-weight:700}
+.aw-steps li.done>button{color:#006ce0}
+/* ダイアログ */
+.aw-mbox{border-radius:16px}
+.aw-mh{border-bottom:none;padding:16px 16px 4px 20px}
+.aw-mh h2{font-size:18px;color:#0f141a}
+.aw-mb{padding:12px 20px}
+.aw-mf{background:#fff;border-top:none;padding:12px 20px 20px}
+.aw-hl{outline-color:#ff9900 !important}
+.aw-hl2{outline-color:#ff9900 !important}
+@keyframes awPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,153,0,.55)}50%{box-shadow:0 0 0 8px rgba(255,153,0,0)}}
+@media (max-width:640px){
+  .aw-page{padding:12px 12px 48px}
+  .aw-card{padding:12px 14px 16px}
+  .aw-tw{margin:0 -14px;width:calc(100% + 28px)}
+  .aw-tbl th:first-child,.aw-tbl td:first-child{padding-left:14px}
+  .aw-h1{font-size:20px;line-height:26px}
+  .aw-gr{border:1px solid #c6c6cd;border-radius:8px}
+}
 /* コード（「```」で囲んだ部分）：等幅・字下げそのまま・長い行は横スクロール */
 pre.code{margin:var(--s2,8px) 0;padding:12px 14px;background:rgba(20,30,50,.05);border:1px solid rgba(20,30,50,.10);border-radius:10px;overflow-x:auto;white-space:pre;font:400 14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono",monospace;color:var(--ink);font-weight:400;-webkit-overflow-scrolling:touch}
 pre.code code{font:inherit}
