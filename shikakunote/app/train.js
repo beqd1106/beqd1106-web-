@@ -1,7 +1,7 @@
 // 操作トレーニング（Dify）— ワークフロー編集画面の配置・用語・操作の流れを再現した練習用エディタ。
 // 他社のロゴ・画像は使わない（配置・配色の雰囲気・用語を合わせる）。お題と採点は train_dify_tasks.js。
 // つなぐ：ノード右端の「＋」→ブロックを選ぶと、そのノードの後ろに追加されてつながる。丸どうしのクリックでもつなげる。
-import { TASKS } from "./train_dify_tasks.js?v=3";
+import { TASKS } from "./train_dify_tasks.js?v=4";
 import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml } from "./train_nav.js?v=4";
 let NAV = null, listOpen = false;
 
@@ -11,20 +11,21 @@ const svg = (d, w = 14, fill = false) => `<svg width="${w}" height="${w}" viewBo
 
 /* ---------- ブロック（名前・グループはDifyのブロック選択に合わせる） ---------- */
 const TYPES = {
-  start: { name: "ユーザー入力", color: "#2970FF", icon: "M12 5v14M5 12h14", outs: ["out"] },
+  start: { name: "ユーザー入力", color: "#085AFC", icon: "M12 5v14M5 12h14", outs: ["out"] },
   llm: { name: "LLM", color: "#6172F3", icon: "M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5z", outs: ["out"], group: "" },
-  knowledge: { name: "知識検索", color: "#16B364", icon: "M4 5h7v14H4zM13 5h7v14h-7z", outs: ["out"], group: "" },
+  knowledge: { name: "知識検索", color: "#17B26A", icon: "M4 5h7v14H4zM13 5h7v14h-7z", outs: ["out"], group: "" },
+  output: { name: "出力", color: "#F79009", icon: "M5 12h11M12 7l5 5-5 5", outs: [], wf: true, group: "" },
   answer: { name: "回答", color: "#F79009", icon: "M4 5h16v11H8l-4 4z", outs: ["out"], chat: true, group: "" },
-  output: { name: "出力", color: "#F04438", icon: "M5 12h11M12 7l5 5-5 5", outs: [], wf: true, group: "" },
-  classifier: { name: "質問分類器", color: "#15B79E", icon: "M4 6h16M4 12h10M4 18h6", outs: "classes", group: "質問理解" },
-  http: { name: "HTTPリクエスト", color: "#7A5AF8", icon: "M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18", outs: ["out"], group: "ユーティリティ" },
+  classifier: { name: "質問分類器", color: "#17B26A", icon: "M4 6h16M4 12h10M4 18h6", outs: "classes", group: "問題理解" },
+  http: { name: "HTTP リクエスト", color: "#875BF7", icon: "M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18", outs: ["out"], group: "ツール" },
 };
 // 本物のブロック選択にはあるが、このお題では使わないもの（押せない表示にして並びを本物に近づける）
-const DISABLED = { 質問理解: ["パラメータ抽出器"], ロジック: ["IF/ELSE", "反復処理", "ループ"], 変換: ["コード", "テンプレート", "変数集約器", "テキスト抽出", "変数代入", "リスト演算子"], ユーティリティ: [] };
+const DISABLED = { "": ["Agent"], 問題理解: [], ロジック: ["IF/ELSE", "イテレーション", "ループ"], 変換: ["コード実行", "テンプレート", "変数集約器", "テキスト抽出", "変数代入", "パラメータ抽出"], ツール: ["リスト処理"] };
 const KB = ["就業規則", "経費精算ルール", "製品マニュアル"];
 const MODELS = ["高精度モデル", "高速モデル"];
 
 /* ---------- 状態 ---------- */
+const runL = () => (task?.app === "chatflow" ? "プレビュー" : "テスト実行");
 let G, task, root, saveKey, sel = null, linkFrom = null, panel = null, zoom = 1, selector = null, lastRun = null;
 // お題のカードと重ならない位置から始める
 const START = { x: 80, y: 340 };
@@ -52,7 +53,7 @@ function varsOf(n) {
   if (n.type === "llm") return ["LLM.text"];
   if (n.type === "knowledge") return ["知識検索.result"];
   if (n.type === "classifier") return ["質問分類器.class_name"];
-  if (n.type === "http") return ["HTTPリクエスト.body", "HTTPリクエスト.status_code"];
+  if (n.type === "http") return ["HTTP リクエスト.body", "HTTP リクエスト.status_code"];
   return [];
 }
 const upVars = (id) => upstream(id).flatMap(varsOf);
@@ -118,7 +119,7 @@ function render() {
       <div class="dx-app"><span class="dx-appic">${svg(task.app === "workflow" ? "M4 6h6v6H4zM14 12h6v6h-6zM10 9h4v6" : "M4 5h16v11H8l-4 4z", 16)}</span>
         <div style="min-width:0"><b class="dx-appname">${esc(task.title)}</b><div class="dx-meta"><span class="dx-type">${task.app === "workflow" ? "ワークフロー" : "チャットフロー"}</span><span>自動保存済み</span></div></div></div>
       <div class="dx-actions">
-        <button class="dx-btn" id="dx-run">${svg("M7 4l13 8-13 8z", 12, true)}テスト実行</button>
+        <button class="dx-btn" id="dx-run">${svg("M7 4l13 8-13 8z", 12, true)}${runL()}</button>
         <button class="dx-btn dx-primary" id="dx-pub">公開する${svg("M6 9l6 6 6-6", 12)}</button>
       </div>
     </header>
@@ -160,6 +161,70 @@ function showIntro() {
     <button class="dx-btn dx-primary dx-wide" id="dx-introok">はじめる</button></div>`;
   el.querySelector("#dx-introok").onclick = () => { try { localStorage.setItem(INTRO_KEY, "1"); } catch {} el.hidden = true; updateCoach(); };
 }
+// 「押したあと次へ進めない」を防ぐ：追加した行・開いた変数一覧・選ぶ値まで、目標に合わせて指す
+function smartStep(c) {
+  const vis = (q) => [...root.querySelectorAll(q)].filter(visible), L = c.label;
+  const typeOf = (name) => Object.keys(TYPES).find((k) => TYPES[k].name === name);
+  const want = /回答ノード/.test(L) ? "answer" : typeOf((L.match(/→ (.+?) が/) || [])[1] || "");
+  if (linkFrom && want) {
+    const cands = G.nodes.filter((x) => x.type === want && x.id !== linkFrom.id);
+    const free = cands.find((x) => !G.edges.some((e) => e.to === x.id)) || cands[0];
+    const el = free && root.querySelector(`.dx-node[data-id="${free.id}"]`);
+    if (el && visible(el)) return { el, say: `つなぎ先の「${TYPES[want].name}」ブロックを押す` };
+  }
+  if (/回答ノード/.test(L)) {
+    const cl = G.nodes.find((x) => x.type === "classifier"), nAns = G.nodes.filter((x) => x.type === "answer").length;
+    if (cl && nAns < (cl.cfg.classes || []).length) { const a = vis('.dx-bi[data-t="answer"]')[0] || vis("#dx-add")[0]; if (a) return { el: a, say: a.matches("#dx-add") ? `左下の「＋ ブロック」を押して「回答」を足す（あと${cl.cfg.classes.length - nAns}つ）` : "「回答」を押して置く" }; }
+    if (cl && nAns >= (cl.cfg.classes || []).length) {
+      const k = (cl.cfg.classes || []).findIndex((_, j) => !G.edges.some((e) => e.from === cl.id && e.port === "c" + j));
+      const pt = k >= 0 && root.querySelector(`.dx-node[data-id="${cl.id}"] .dx-port[data-port="c${k}"]`);
+      if (pt && visible(pt)) return { el: pt, say: `「${cl.cfg.classes[k].title || "クラス " + (k + 1)}」の右の丸を押す` };
+    }
+  }
+  let m = L.match(/入力欄 ([\w.]+) がある/);
+  if (m && vis("[data-fn]").length) { const ins = vis("[data-fn]"); if (!ins.some((e) => e.value.trim() === m[1])) { const e = ins.find((x) => !x.value.trim()) || ins[ins.length - 1]; return { el: e, say: `「変数名」に「${m[1]}」と入力`, act: { kind: "type", v: m[1] } }; } }
+  m = L.match(/クラスが (.+) の\d+つ/);
+  if (m) {
+    const names = m[1].split("／"), ins = vis("[data-ct]");
+    for (let k = 0; k < Math.min(names.length, ins.length); k++) if (ins[k].value.trim() !== names[k]) return { el: ins[k], say: ins[k].value.trim() ? `「${ins[k].value.trim()}」を「${names[k]}」に書き換える` : `「クラス ${k + 1}」に「${names[k]}」と入力`, act: { kind: "type", v: names[k] } };
+    if (ins.length && ins.length < names.length) { const a = vis("#dx-cadd")[0]; if (a) return { el: a, say: "「クラスを追加」を押す" }; }
+  }
+  m = L.match(/出力の\s*(?:変数\s*)?(\w+) が (.+?) を指している/);
+  if (m && vis("[data-vn]").length) {
+    const ns = vis("[data-vn]"), hit = ns.find((e) => e.value.trim() === m[1]);
+    if (!hit) { const e = ns.find((x) => !x.value.trim()) || ns[0]; return { el: e, say: `「変数名」に「${m[1]}」と入力`, act: { kind: "type", v: m[1] } }; }
+    const sl = root.querySelector(`[data-vr="${hit.dataset.vn}"]`);
+    if (sl && visible(sl)) { const o = [...sl.options].find((x) => x.value === m[2] || x.textContent.trim() === m[2]); if (o && sl.value !== o.value) return { el: sl, say: `「${m[1]}」の変数で「${o.textContent.trim()}」を選ぶ`, act: { kind: "select", v: o.value } }; }
+  }
+  if (/回答に返事/.test(L)) {
+    const empty = G.nodes.filter((x) => x.type === "answer" && !(x.cfg.text || "").trim());
+    const ta = vis("#dx-ans")[0], cur = G.nodes.find((x) => x.id === sel);
+    if (ta && cur && cur.type === "answer" && !(cur.cfg.text || "").trim()) return { el: ta, say: "「回答」の本文に、このクラス向けの返事を書く" };
+    const nx = empty[0] && root.querySelector(`.dx-node[data-id="${empty[0].id}"]`);
+    if (nx && visible(nx)) return { el: nx, say: `まだ空の「回答」ブロックを押す（あと${empty.length}つ）` };
+  }
+  if (/URL/.test(L)) {
+    const u = vis("#dx-hu")[0], url = ((c.learn || "") + " " + (c.hint || "")).match(/https?:\/\/[^\s「」（）{}]+/);
+    if (u && url && !/^https?:\/\//.test(u.value.trim())) return { el: u, say: `「URL」に「${url[0]}」と入力`, act: { kind: "type", v: url[0] } };
+  }
+  const insId = (c.target || []).map((q) => (q.match(/data-ins=\\?"([\w-]+)/) || [])[1]).find(Boolean);
+  const pick = insId && vis(`#${insId}-pick`)[0];
+  if (pick) {
+    const score = (v) => (L.includes(v) ? 2 : L.includes(" " + v.split(".").pop() + " ") ? 1 : 0);
+    const o = [...pick.querySelectorAll(".dx-vopt")].filter((x) => score(x.dataset.v)).sort((a, b) => score(b.dataset.v) - score(a.dataset.v))[0];
+    if (o) return { el: o, say: `「${o.dataset.v}」を押して差し込む` };
+  }
+  return null;
+}
+// 選ぶ欄は、目標の文に出てくる選択肢まで言う
+function selectSay(el, L) {
+  if (!el || el.tagName !== "SELECT") return null;
+  const opts = [...el.options].filter((x) => x.value), byText = opts.filter((x) => L.includes(x.textContent.trim()));
+  const o = (byText.length ? byText : opts.filter((x) => L.includes(x.value))).sort((a, b) => b.textContent.length - a.textContent.length)[0];
+  if (!o || el.value === o.value) return null;
+  const d = describe(el), t = o.textContent.trim();
+  return { el, say: /を選ぶ$/.test(d) ? d.replace(/を選ぶ$/, `で「${t}」を選ぶ`) : `「${t}」を選ぶ`, act: { kind: "select", v: o.value } };
+}
 function visible(el) { return !!el && el.offsetParent !== null && el.getClientRects().length > 0; }
 function updateCoach() {
   const box = root?.querySelector("#dx-coach"); if (!box) return;
@@ -167,16 +232,20 @@ function updateCoach() {
   const prog = root.querySelector("#dx-gprog"); if (prog) prog.textContent = `${okN}/${checks.length}`;
   let step, total = checks.length + 1, n, targets;
   if (i >= 0) { const c = checks[i]; n = i + 1; step = { t: "目標：" + c.label, how: c.learn || c.hint, learn: "" }; targets = c.target || []; }
-  else if (!lastRun?.all) { n = total; step = { t: "テスト実行で動かしてみる", how: "右上の「テスト実行」を押し、開いたパネルの「実行を開始」を押します。", learn: "テスト実行では、入力の例を使ってワークフローを最初から最後まで動かし、うまくできたかを採点します。" }; targets = ["#dx-start", "#dx-run"]; }
+  else if (!lastRun?.all) { n = total; step = { t: `${runL()}で動かしてみる`, how: `右上の「${runL()}」を押し、開いたパネルの「実行を開始」を押します。`, learn: "テスト実行（チャットフローではプレビュー）では、入力の例を使ってワークフローを最初から最後まで動かし、うまくできたかを採点します。" }; targets = ["#dx-start", "#dx-run"]; }
   else { n = total; step = { t: "クリア！", how: "テスト実行パネルの「次のお題へ」から続けられます。", learn: "" }; targets = ["#dx-next"]; }
   const on = navOn();
   NAV?.progress(okN, checks.length);
-  const intro = root.querySelector("#dx-intro"), tgt = on && (!intro || intro.hidden) ? targets.map((q) => root.querySelector(q)).find(visible) : null;
-  const say = tgt ? (tgt.matches(".dx-plus") ? "青い＋を押して、次のブロックを選ぶ" : tgt.matches(".dx-port") ? "この丸を押してから、つなぎ先のブロックを押す" : tgt.matches(".dx-node") ? "このブロックを押して、右の設定を開く" : describe(tgt)) : "";
+  const intro = root.querySelector("#dx-intro"), ready = on && (!intro || intro.hidden);
+  const smart = ready && i >= 0 ? (() => { try { return smartStep(checks[i]); } catch { return null; } })() : null;
+  let tgt = smart ? smart.el : ready ? targets.map((q) => root.querySelector(q)).find(visible) : null;
+  const sel2 = !smart && i >= 0 ? selectSay(tgt, checks[i].label) : null;
+  const say = smart ? smart.say : sel2 ? sel2.say : tgt ? (tgt.matches(".dx-plus") ? "青い＋を押して、次のブロックを選ぶ" : tgt.matches(".dx-port") ? "この丸を押してから、つなぎ先のブロックを押す" : tgt.matches(".dx-node") ? "このブロックを押して、右の設定を開く" : describe(tgt)) : "";
   if (!on && i >= 0) step.how = "ナビはOFFです。お題の説明を見ながら自分で組み立てます。";
   box.innerHTML = `<div class="dx-step"><span class="dx-stepn">次にやること ${n}/${total}</span><b>${esc(step.t)}</b>${say ? nowHtml(say) : ""}<p>${esc(step.how)}</p>${step.learn ? `<p class="dx-learn"><span>これは何？</span>${esc(step.learn)}</p>` : ""}${barHtml(listOpen)}${listOpen ? stepsHtml(checks, i) : ""}</div>`;
   box.querySelectorAll("[data-tn]").forEach((b) => (b.onclick = () => { if (b.dataset.tn === "list") listOpen = !listOpen; else setNavOn(!navOn()); updateCoach(); }));
   root.querySelectorAll(".dx-hl").forEach((e) => e.classList.remove("dx-hl"));
+  window.__trNav = tgt ? { el: tgt, say, act: (smart || sel2)?.act } : null;
   if (tgt) { tgt.classList.add("dx-hl"); if (tgt.closest(".dx-canvas")) tgt.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); NAV?.point(tgt, say); } else NAV?.clear();
 }
 
@@ -225,16 +294,16 @@ function openSelector(st) {
   const pop = root.querySelector("#dx-pop"); pop.hidden = false;
   const q = (st.q || "").trim(), tab = st.tab || "block";
   const avail = Object.entries(TYPES).filter(([k, t]) => k !== "start" && !(t.chat && task.app !== "chatflow") && !(t.wf && task.app !== "workflow"));
-  const groups = ["", "質問理解", "ロジック", "変換", "ユーティリティ"];
+  const groups = ["", "問題理解", "ロジック", "変換", "ツール"];
   const item = ([k, t]) => `<button class="dx-bi" data-t="${k}">${icoTile(k, 22)}<span>${esc(t.name)}</span></button>`;
   const off = (name) => `<button class="dx-bi" disabled title="このお題では使いません"><span class="dx-ico dx-off">${svg("M12 5v14M5 12h14", 12)}</span><span>${esc(name)}</span></button>`;
-  const body = tab === "tool" ? `<div class="dx-empty" style="padding:16px">このお題ではツールは使いません。HTTPリクエストは「ブロック」タブのユーティリティにあります。</div>`
+  const body = tab === "tool" ? `<div class="dx-empty" style="padding:16px">このお題ではツールは使いません。HTTP リクエストは「ブロック」タブの「ツール」の中にあります。</div>`
     : groups.map((gname) => {
       const items = avail.filter(([, t]) => t.group === gname && (!q || t.name.includes(q))), offs = (DISABLED[gname] || []).filter((x) => !q || x.includes(q));
       if (!items.length && !offs.length) return "";
-      return `${gname ? `<div class="dx-bg">${esc(gname)}</div>` : ""}${items.map(item).join("")}${offs.map(off).join("")}`;
+      return `${gname ? `<div class="dx-bg">${esc(gname)}</div>` : ""}${gname ? items.map(item).join("") + offs.map(off).join("") : offs.map(off).join("") + items.map(item).join("")}`;
     }).join("");
-  pop.innerHTML = `<div class="dx-pop-in"><div class="dx-search">${svg("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", 14)}<input id="dx-q" placeholder="ブロックを検索" value="${esc(q)}"></div>
+  pop.innerHTML = `<div class="dx-pop-in"><div class="dx-search">${svg("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", 14)}<input id="dx-q" placeholder="ノード、Agent、人間、ナレッジを検索" value="${esc(q)}"></div>
     <div class="dx-tabs"><button data-tab="block" class="${tab === "block" ? "on" : ""}">ブロック</button><button data-tab="tool" class="${tab === "tool" ? "on" : ""}">ツール</button><button class="dx-x" data-x aria-label="閉じる">${svg("M6 6l12 12M18 6L6 18")}</button></div>
     <div class="dx-blist">${body || `<div class="dx-empty" style="padding:16px">見つかりません</div>`}</div></div>`;
   const inp = pop.querySelector("#dx-q"); inp.oninput = () => { st.q = inp.value; openSelector(st); const i = root.querySelector("#dx-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
@@ -256,7 +325,7 @@ function promptBox(id, val, n, role) {
 function bindPrompt(id, n, key) {
   const ta = root.querySelector("#" + id), pick = root.querySelector(`#${id}-pick`); if (!ta) return;
   ta.addEventListener("input", () => { n.cfg[key] = ta.value; persist(); refreshNode(n); if (ta.value.slice(ta.selectionStart - 1, ta.selectionStart) === "/") pick.hidden = false; });
-  root.querySelector(`[data-ins="${id}"]`).onclick = () => { pick.hidden = !pick.hidden; };
+  root.querySelector(`[data-ins="${id}"]`).onclick = () => { pick.hidden = !pick.hidden; updateCoach(); };
   pick.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => {
     const pos = ta.selectionStart ?? ta.value.length, before = ta.value.slice(0, pos), after = ta.value.slice(pos);
     ta.value = (before.endsWith("/") ? before.slice(0, -1) : before) + `{{${b.dataset.v}}}` + after; n.cfg[key] = ta.value; pick.hidden = true; persist(); refreshNode(n); ta.focus();
@@ -351,7 +420,7 @@ function openRun() {
       : `<div class="dx-trace">${lastRun.trace.map((r) => `<div class="dx-tr ${r.ok ? "" : "ng"}">${icoTile(r.type, 20)}<div style="flex:1;min-width:0"><b>${esc(r.name)}</b><div class="dx-sub">${esc(r.msg)}</div></div><span class="dx-ms">${r.ms}ms</span><span class="dx-st">${r.ok ? check : cross}</span></div>`).join("")}</div>`}
       <button class="dx-btn dx-wide" id="dx-reset" style="margin-top:12px">このお題を最初からやり直す</button>`;
   }
-  pn.innerHTML = `<div class="dx-pnh"><b>テスト実行</b><span style="flex:1"></span><button class="dx-icon" data-close aria-label="閉じる">${cross}</button></div>
+  pn.innerHTML = `<div class="dx-pnh"><b>${runL()}</b><span style="flex:1"></span><button class="dx-icon" data-close aria-label="閉じる">${cross}</button></div>
     <div class="dx-pb">${sec("入力", inputs.length ? inputs.map(([k, v]) => `<label class="dx-lab2">${esc(k)}</label><input class="dx-in" value="${esc(v)}" readonly>`).join("") : `<div class="dx-empty">ユーザー入力に入力フィールドがありません</div>`)}
       <button class="dx-btn dx-primary dx-wide" id="dx-start">${svg("M7 4l13 8-13 8z", 12, true)}実行を開始</button>${res}</div>`;
   pn.querySelector("[data-close]").onclick = () => { panel = null; render(); };

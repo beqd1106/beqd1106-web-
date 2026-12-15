@@ -79,9 +79,9 @@ export const TASKS = [
     goal: "入力した都市の天気をAPIから取ってきて、ひとことで返すワークフローを作ります。APIが止まっていても全体は止めません。",
     steps: [
       "ユーザー入力に、短いテキストの入力欄 city を追加する",
-      "「＋ブロック」から HTTPリクエスト を追加し、メソッド GET、URLに https://api.example.com/weather?city= と書いて「/」で {{ユーザー入力.city}} を差し込む",
-      "HTTPリクエストのエラー処理を「デフォルト値」にし、デフォルト値に知らせる文を書く",
-      "LLM を追加してHTTPリクエストからつなぎ、プロンプトで {{HTTPリクエスト.body}} を参照する",
+      "「＋ブロック」から HTTP リクエスト を追加し、メソッド GET、URLに https://api.example.com/weather?city= と書いて「/」で {{ユーザー入力.city}} を差し込む",
+      "HTTP リクエストのエラー処理を「デフォルト値」にし、デフォルト値に知らせる文を書く",
+      "LLM を追加してHTTP リクエストからつなぎ、プロンプトで {{HTTP リクエスト.body}} を参照する",
       "出力 を追加してLLMからつなぎ、変数 answer に LLM.text を選ぶ",
       "「テスト実行」で確かめる（APIが応答しない状況でも自動チェック）",
     ],
@@ -91,11 +91,11 @@ export const TASKS = [
       const f = s?.cfg.fields.find((x) => x.name === "city");
       return [
         { ok: !!f, label: "ユーザー入力に入力欄 city がある", hint: "ユーザー入力をクリック →「入力フィールドを追加」→ 変数名 city（都市名なので短いテキストで十分）。" , target: ["#dx-fadd", ".dx-node[data-type=\"start\"]"], learn: "都市名を入れてもらう欄を作ります。ユーザー入力をクリック →「入力フィールドを追加」→ 変数名 city。" },
-        { ok: !!h && g.connected(s, h), label: "ユーザー入力 → HTTPリクエスト がつながっている", hint: "ユーザー入力の右の青い「＋」→ ユーティリティの HTTPリクエスト を選びます。" , target: [".dx-bi[data-t=\"http\"]", ".dx-node[data-type=\"http\"]", "[data-plus-type=\"start\"]"], learn: "「HTTPリクエスト」は、外部のサービス（API）に問い合わせてデータを取ってくるブロックです。ユーザー入力の右の「＋」→ ユーティリティの HTTPリクエスト。" },
+        { ok: !!h && g.connected(s, h), label: "ユーザー入力 → HTTP リクエスト がつながっている", hint: "ユーザー入力の右の青い「＋」→ ツールの HTTP リクエスト を選びます。" , target: [".dx-bi[data-t=\"http\"]", ".dx-node[data-type=\"http\"]", "[data-plus-type=\"start\"]"], learn: "「HTTP リクエスト」は、外部のサービス（API）に問い合わせてデータを取ってくるブロックです。ユーザー入力の右の「＋」→ ツールの HTTP リクエスト。" },
         { ok: h?.cfg.method === "GET", label: "メソッドが GET", hint: "データを取ってくるだけなので GET を選びます（POSTは送信、PATCHは一部更新）。" , target: ["#dx-hm", ".dx-node[data-type=\"http\"]"], learn: "GETは「データをください」という取り方です。天気を取ってくるだけなので GET にします。" },
         { ok: !!h && /\{\{ユーザー入力\.city\}\}/.test(h.cfg.url) && /^https?:\/\//.test(h.cfg.url.trim()), label: "URLに city を差し込んでいる", hint: "URL欄に https://… と入れ、続けて「{x} 変数を挿入」→ ユーザー入力.city を選びます。" , target: ["[data-ins=\"dx-hu\"]", ".dx-node[data-type=\"http\"]"], learn: "URL欄に https://api.example.com/weather?city= と入れ、続けて「{x} 変数を挿入」で ユーザー入力.city を差し込みます。入力された都市名がURLに入ります。" },
         { ok: h?.cfg.onError === "デフォルト値" && h.cfg.fallback.trim().length >= 4, label: "エラー処理がデフォルト値で、知らせる文が入っている", hint: "エラー処理を「なし」のままにすると、APIが止まったときにワークフロー全体が止まります。" , target: ["#dx-hf", "#dx-he", ".dx-node[data-type=\"http\"]"], learn: "外部のサービスは止まることがあります。エラー処理を「デフォルト値」にして、代わりに返す文（例：天気を取得できませんでした）を書くと、止まっても全体は止まりません。" },
-        { ok: !!llm && g.connected(h, llm) && /\{\{HTTPリクエスト\.body\}\}/.test(llm.cfg.user + llm.cfg.system), label: "LLMが HTTPリクエスト.body を参照している", hint: "LLMのUSER欄で「{x} 変数を挿入」→ HTTPリクエスト.body を選びます。" , target: ["[data-ins=\"dx-user\"]", ".dx-bi[data-t=\"llm\"]", ".dx-node[data-type=\"llm\"]", "[data-plus-type=\"http\"]"], learn: "取ってきたデータ（HTTPリクエスト.body）をAIにわかりやすく言い直してもらいます。HTTPリクエストの右の「＋」→ LLM、USER欄で HTTPリクエスト.body を差し込みます。" },
+        { ok: !!llm && g.connected(h, llm) && /\{\{HTTP ?リクエスト\.body\}\}/.test(llm.cfg.user + llm.cfg.system), label: "LLMが HTTP リクエスト.body を参照している", hint: "LLMのUSER欄で「{x} 変数を挿入」→ HTTP リクエスト.body を選びます。" , target: ["[data-ins=\"dx-user\"]", ".dx-bi[data-t=\"llm\"]", ".dx-node[data-type=\"llm\"]", "[data-plus-type=\"http\"]"], learn: "取ってきたデータ（HTTP リクエスト.body）をAIにわかりやすく言い直してもらいます。HTTP リクエストの右の「＋」→ LLM、USER欄で HTTP リクエスト.body を差し込みます。" },
         { ok: !!out && g.connected(llm, out) && out.cfg.vars.some((v) => v.name === "answer" && v.ref === "LLM.text"), label: "出力の answer が LLM.text を指している", hint: "出力をクリック →「出力変数を追加」→ 名前 answer、値 LLM.text にします。" , target: ["[data-vr=\"0\"]", "#dx-vadd", ".dx-bi[data-t=\"output\"]", ".dx-node[data-type=\"output\"]", "[data-plus-type=\"llm\"]"], learn: "最後に 出力 を追加し、出力変数 answer に LLM.text を選びます。" },
       ];
     },

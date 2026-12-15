@@ -202,7 +202,7 @@ function nodeHTML(n) {
   return `<div class="wa-box">${head}<div class="wa-branches wa-b${n.kids.length}">${n.kids.map((k, bi) => `<div class="wa-branch"><span class="wa-bname">${esc(BRANCHES[n.type][bi])}</span>${listHTML(k, `${n.id}:${bi}`)}</div>`).join("")}</div></div>`;
 }
 function paletteHTML() {
-  const tabs = ["ノード", "ライブラリ", "サブシナリオ", "お気に入り", "検索"];
+  const tabs = ["ノード", "ライブラリ"];
   const groups = PAL.filter((g) => g.tab === palTab);
   return `<div class="wa-ptabs">${tabs.map((t) => `<button data-pt="${t}" class="${palTab === t ? "on" : ""}" ${["サブシナリオ", "お気に入り", "検索"].includes(t) ? "disabled" : ""}>${t}</button>`).join("")}</div>
     <div class="wa-tree">${groups.map((g) => `<div class="wa-cat">${ico("M6 9l6 6 6-6", 12)}<b>${esc(g.cat)}</b></div>${g.items.map((t) => `<button class="wa-item" data-t="${esc(t)}"><span style="color:${COLOR[t]}">${ico(NODE_ICON[t] || "M4 4h16v16H4z", 14)}</span>${esc(t)}</button>`).join("")}`).join("")}
@@ -210,8 +210,8 @@ function paletteHTML() {
     <p class="wa-hint">${insertAt ? "選んだ「▼」の位置に挿入します" : "フローチャートの「▼」を選ぶと、その位置に挿入します（選ばなければ末尾）"}</p>`;
 }
 function varsHTML() {
-  return `<table class="wa-grid"><thead><tr><th>変数名</th><th>現在値</th><th>初期値</th><th></th></tr></thead><tbody>
-    ${S.vars.map((v, i) => `<tr><td><input data-vn="${i}" value="${esc(v.name)}" placeholder="変数名"></td><td class="wa-cur">${esc(lastRun?.vars?.[v.name] ?? "")}</td><td><input data-vi="${i}" value="${esc(v.init ?? "")}"></td><td><button class="wa-x" data-vd="${i}" title="削除">${ico("M6 6l12 12M18 6L6 18", 12)}</button></td></tr>`).join("") || `<tr><td colspan="4" class="wa-none">変数がありません。「変数追加」で登録します。</td></tr>`}
+  return `<table class="wa-grid wa-vgrid"><thead><tr><th>グループ名</th><th>変数名</th><th>現在値</th><th>初期化しない</th><th>初期値</th><th>マスク</th><th>コメント</th><th></th></tr></thead><tbody>
+    ${S.vars.map((v, i) => `<tr><td class="wa-vg">${i === 0 ? "グループなし" : ""}</td><td><input data-vn="${i}" value="${esc(v.name)}" placeholder="変数名"></td><td class="wa-cur">${esc(lastRun?.vars?.[v.name] ?? "")}</td><td class="wa-cc"><input type="checkbox" disabled></td><td><input data-vi="${i}" value="${esc(v.init ?? "")}"></td><td class="wa-cc"><input type="checkbox" disabled></td><td></td><td><button class="wa-x" data-vd="${i}" title="削除">${ico("M6 6l12 12M18 6L6 18", 12)}</button></td></tr>`).join("") || `<tr><td colspan="8" class="wa-none">変数がありません。「変数追加」で登録します。</td></tr>`}
     </tbody></table><div class="wa-gridbar"><button class="wa-tb" id="wa-vadd">${ico("M12 5v14M5 12h14", 12)}変数追加</button></div>`;
 }
 function logHTML() { return lastRun ? `<div class="wa-log">${lastRun.runs.map((r, i) => `${lastRun.multi ? `<div class="wa-logh">パターン${i + 1}（B2 = ${esc(task.multi[i])}）</div>` : ""}${r.log.map((l) => `<div class="${l.startsWith("エラー") ? "err" : ""}">${esc(l)}</div>`).join("")}`).join("")}</div>` : `<div class="wa-none">まだ実行していません。ツールバーの ▶ 実行 を押します。</div>`; }
@@ -227,23 +227,25 @@ function render() {
   const errN = lastRun ? lastRun.runs.filter((r) => r.error).length : 0;
   root.innerHTML = `<div class="wa">
     <div class="wa-title"><span class="wa-logo">${ico("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", 13)}</span><span>WinActor（練習用） - ${esc(task.title)}.ums7</span><span class="wa-win">${ico("M5 12h14", 12)}${ico("M5 5h14v14H5z", 11)}${ico("M6 6l12 12M18 6L6 18", 12)}</span></div>
-    <div class="wa-menu">${["ファイル", "編集", "表示", "ツール", "ヘルプ"].map((m) => `<span>${m}</span>`).join("")}</div>
+    <div class="wa-menu">${[["ファイル", "F"], ["表示", "V"], ["ツール", "T"], ["ヘルプ", "H"]].map(([m, k]) => `<span>${m}(<u>${k}</u>)</span>`).join("")}</div>
     <div class="wa-toolbar">
       <span class="wa-tg">${["M14 3v5h5M5 3h9l5 5v13H5z", "M3 7h6l2 2h10v10H3z", "M5 3h11l3 3v15H5zM8 3v5h8V3M8 14h8v7H8z"].map((d) => `<button class="wa-ti" disabled>${ico(d, 16)}</button>`).join("")}</span><span class="wa-vsep"></span>
+      <span class="wa-tg">${["M6 7a2 2 0 1 0 0-.01M6 17a2 2 0 1 0 0-.01M8 8l12 10M8 16L20 6", "M9 9h11v11H9zM5 15V4h11", "M8 4h8v3H8zM6 6H4v15h16V6h-2"].map((d) => `<button class="wa-ti" disabled>${ico(d, 16)}</button>`).join("")}<button class="wa-ti wa-del" disabled title="削除">${ico("M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0M9 9l6 6M15 9l-6 6", 16)}</button></span><span class="wa-vsep"></span>
+      <span class="wa-tg">${["M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3", "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"].map((d) => `<button class="wa-ti" disabled>${ico(d, 16)}</button>`).join("")}</span><span class="wa-vsep"></span>
       <span class="wa-tg"><button class="wa-ti" disabled title="記録">${ico("M12 12m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0", 16)}</button></span><span class="wa-vsep"></span>
-      <span class="wa-tg"><button class="wa-ti wa-run" id="wa-run" title="実行">${ico("M7 4l13 8-13 8z", 16)}<span>実行</span></button><button class="wa-ti" disabled title="一時停止">${ico("M8 5v14M16 5v14", 16)}</button><button class="wa-ti" disabled title="停止">${ico("M6 6h12v12H6z", 16)}</button></span>
+      <span class="wa-tg"><button class="wa-ti wa-run" id="wa-run" title="実行">${ico("M7 4l13 8-13 8z", 16)}<span>実行</span></button><button class="wa-ti" disabled title="一時停止">${ico("M8 5v14M16 5v14", 16)}</button><button class="wa-ti" disabled title="停止">${ico("M6 6h12v12H6z", 16)}</button><select class="wa-speed" disabled title="実行速度"><option>+0</option></select></span>
       <span class="wa-task">お題 ${TASKS.indexOf(task) + 1}/${TASKS.length}<button class="wa-tb" id="wa-howto">手順</button></span>
     </div>
     <div class="wa-coach" id="wa-coach"></div>
     ${narrow ? `<div class="wa-ntabs">${[["palette", "パレット"], ["flow", "フローチャート"], ["prop", "プロパティ"], ["func", "変数一覧・結果"]].map(([k, l]) => `<button data-np="${k}" class="${narrowPane === k ? "on" : ""}">${l}</button>`).join("")}</div>` : ""}
     <div class="wa-main ${narrow ? "narrow np-" + narrowPane : ""}">
-      <section class="wa-pane wa-pal"><div class="wa-ph">パレット</div>${paletteHTML()}</section>
-      <section class="wa-pane wa-flowpane"><div class="wa-ph">フローチャート<span>メイン</span></div><div class="wa-flow"><div class="wa-term">開始</div>${listHTML(S.flow, "root")}<div class="wa-term">終了</div></div></section>
-      <section class="wa-pane wa-prop"><div class="wa-ph">プロパティ</div><div id="wa-propbody">${sel ? "" : `<div class="wa-none">ノードを選ぶと、ここで設定できます。</div>`}</div></section>
-      <section class="wa-pane wa-func"><div class="wa-ftabs">${[["vars", "変数一覧"], ["data", "データ一覧"], ["log", "ログ出力"], ["res", "採点"]].map(([k, l]) => `<button data-ft="${k}" class="${ftab === k ? "on" : ""}" ${k === "data" ? "disabled" : ""}>${l}${k === "res" && lastRun ? `<i class="${lastRun.all ? "ok" : "ng"}"></i>` : ""}</button>`).join("")}</div>
+      <section class="wa-pane wa-pal">${paletteHTML()}</section>
+      <section class="wa-pane wa-flowpane"><div class="wa-stabs"><span class="off">ようこそ</span><span class="on">${esc(task.title)}.ums7${ico("M6 6l12 12M18 6L6 18", 10)}</span></div><div class="wa-ftool">${["M11 11m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5M8 11h6M11 8v6", "M11 11m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5M8 11h6", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"].map((d) => `<button class="wa-ti" disabled>${ico(d, 15)}</button>`).join("")}</div><div class="wa-subtabs"><span class="on">メイン</span></div><div class="wa-flow"><div class="wa-term">開始</div>${listHTML(S.flow, "root")}<div class="wa-term">終了</div></div></section>
+      <section class="wa-pane wa-prop"><div class="wa-ph wa-pht">${sel ? esc(find(S.flow, (n) => n.id === sel)?.type || "プロパティ") : "プロパティ"}</div><div id="wa-propbody">${sel ? "" : `<div class="wa-none">ノードを選ぶと、ここで設定できます。</div>`}</div></section>
+      <section class="wa-pane wa-func"><div class="wa-ftabs">${[["vars", "変数一覧"], ["data", "データ一覧"], ["log", "ログ出力"], ["mail", "メール管理"], ["watch", "監視ルール一覧"], ["img", "イメージ"], ["bp", "ブレイクポイント一覧"], ["sub", "サブルーチン"], ["res", "採点"]].map(([k, l]) => `<button data-ft="${k}" class="${ftab === k ? "on" : ""} ${k === "res" ? "wa-ftres" : ""}" ${["vars", "log", "res"].includes(k) ? "" : "disabled"}>${l}${k === "res" && lastRun ? `<i class="${lastRun.all ? "ok" : "ng"}"></i>` : ""}</button>`).join("")}</div>
         <div class="wa-fbody">${ftab === "vars" ? varsHTML() : ftab === "log" ? logHTML() : resultHTML()}</div></section>
     </div>
-    <div class="wa-status"><span>フル機能版（練習用）</span><span>${lastRun ? (errN ? "エラーで停止" : "実行完了") : "編集中"}</span><span>エラー数：${errN}</span><span>100%</span></div>
+    <div class="wa-status"><span>フル機能版（練習用）</span><span>${lastRun ? (errN ? "エラーで停止" : "実行完了") : "編集中"}</span>${errN ? `<span class="wa-serr">エラー：${errN}件</span>` : ""}<span>表示倍率：100%</span></div>
     <div class="wa-dlg" id="wa-dlg" hidden></div>
   </div>`;
   bind();

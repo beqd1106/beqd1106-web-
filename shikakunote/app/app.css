@@ -1014,6 +1014,87 @@ textarea.aw-in{resize:vertical}
   .aw-cn{font-size:10.5px;padding:1px 6px}
   .aw-fav{padding:5px 10px}.aw-favl{display:none}
 }
+/* Dify：本物（公開ソース 1.21.0 の配色トークン）に寄せる。ロゴは使わない */
+.dx{--pri:#0033FF;--pri50:#E9F0FF;--g100:#F2F4F7;--g500:#676F83;--g700:#354052;--g900:#101828}
+.dx-primary:hover{background:#002CDE;border-color:#002CDE}
+.dx-btn{border-color:rgba(16,24,40,.14);color:#354052;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.dx-btn:hover{background:#F9FAFB}
+.dx-appic{background:#E9F0FF;border-color:rgba(0,51,255,.12);color:#0033FF}
+.dx-canvas{background-color:#F2F4F7;background-image:radial-gradient(circle,rgba(133,133,173,.15) 1px,transparent 1.3px);background-size:14px 14px}
+.dx-edge{stroke:#D0D5DC}
+.dx-edge:hover,.dx-edge.hl{stroke:#0033FF}
+.dx-node{background:#FCFCFD;border:1px solid transparent;border-radius:16px;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.dx-node:hover{box-shadow:0 12px 16px -4px rgba(16,24,40,.08),0 4px 6px -2px rgba(16,24,40,.03)}
+.dx-node.sel{border-color:#0033FF;box-shadow:0 0 0 1px #0033FF,0 1px 2px rgba(16,24,40,.05)}
+.dx-nh{padding:12px 12px 8px}
+.dx-nh b{font-size:13px;font-weight:600;color:#101828;letter-spacing:.01em}
+.dx-nh .dx-ico{border-radius:8px !important;box-shadow:0 4px 6px -2px rgba(16,24,40,.03),0 2px 4px rgba(16,24,40,.06)}
+.dx-row,.dx-cls,.dx-text{background:#F2F4F7}
+.dx-port{width:14px;height:14px;background:#085AFC;box-shadow:0 0 0 1px #085AFC}
+.dx-plus{background:#0033FF}
+.dx-ctrl,.dx-guide,.dx-panel,.dx-pop-in{border-color:rgba(16,24,40,.08)}
+.dx-ctrl{border-radius:12px;background:rgba(255,255,255,.95);box-shadow:0 12px 16px -4px rgba(16,24,40,.08),0 4px 6px -2px rgba(16,24,40,.03)}
+.dx-ctrl .dx-addbtn{background:#E9F0FF;color:#0033FF}
+.dx-panel{border-radius:16px;box-shadow:0 20px 24px -4px rgba(16,24,40,.08),0 8px 8px -4px rgba(16,24,40,.03)}
+.dx input.dx-in,.dx select.dx-in{background:rgba(200,206,218,.25);color:#101828}
+.dx input.dx-in:hover,.dx select.dx-in:hover{background:rgba(200,206,218,.35)}
+.dx input.dx-in:focus,.dx select.dx-in:focus{background:#F9FAFB;border-color:#D0D5DC;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.dx input.dx-in::placeholder{color:#98A2B2}
+.dx-ptabs button.on,.dx-tabs button.on{border-bottom-color:#0033FF}
+.dx-bi:hover:not(:disabled){background:rgba(200,206,218,.2)}
+.dx-search{background:rgba(200,206,218,.25)}
+/* WinActor：本物の Ver.7 標準エディタの画面構成に寄せる（NTT-AT 公開資料の画面構成。ロゴ・アイコン画像は使わない） */
+.wa-menu u{text-decoration:underline;text-underline-offset:1px}
+.wa-del{color:#C42B1C !important}.wa-del:disabled{color:#E3A39B !important}
+.wa-run svg{fill:#fff;stroke:#fff;background:#2F6DB5;border-radius:50%;padding:3px;box-sizing:content-box;width:12px;height:12px}
+.wa-run{color:#1F1F1F !important}
+.wa-speed{height:24px;margin-left:4px;padding:0 4px;border:1px solid var(--w3);border-radius:2px;background:#fff;font:inherit;font-size:11px;color:var(--ws)}
+/* 画面の並び：左にノード・ライブラリ、中央にフローチャート、右にプロパティ、下の段いっぱいに変数一覧など */
+.wa-main{grid-template-columns:220px 1fr 300px;grid-template-rows:1fr 190px}
+.wa-prop{grid-row:1}
+.wa-func{grid-column:2 / 4}
+.wa-ptabs{background:var(--w1)}
+.wa-ptabs button{padding:5px 12px;font-size:12px;border-right:1px solid var(--w2);border-bottom:none}
+.wa-ptabs button.on{background:#fff;border-bottom:none;box-shadow:inset 0 2px 0 var(--wa)}
+/* フローチャート：シナリオのタブ・表示ツールバー・メインのタブ */
+.wa-stabs{flex:none;display:flex;background:var(--w1);border-bottom:1px solid var(--w2);overflow:hidden}
+.wa-stabs span{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-right:1px solid var(--w2);white-space:nowrap;color:var(--ws)}
+.wa-stabs span.on{background:#fff;color:var(--wt);box-shadow:inset 0 2px 0 var(--wa)}
+.wa-stabs svg{color:var(--ws)}
+.wa-ftool{flex:none;display:flex;gap:2px;padding:2px 4px;border-bottom:1px solid var(--w2);background:#fff}
+.wa-ftool .wa-ti{height:24px;min-width:24px}
+.wa-subtabs{flex:none;display:flex;padding:0 4px;background:var(--w1);border-bottom:1px solid var(--w3)}
+.wa-subtabs span{padding:2px 14px;background:#fff;border:1px solid var(--w3);border-bottom:none;margin-top:3px;font-size:11.5px}
+.wa-flow{background-image:none;background-color:#fff}
+.wa-term{padding:1px 14px;border:none;border-radius:999px;background:#EE9A3A;color:#fff;font-size:11px;font-weight:600}
+.wa-node{min-width:150px;max-width:240px;padding:3px 8px;border:1px solid #9A9A9A;border-radius:2px;background:#fff;box-shadow:none;gap:6px}
+.wa-nt b{font-weight:400;font-size:12px}
+.wa-nt span{font-size:10.5px}
+/* 分岐・繰り返し・例外処理：青灰色の見出しがついた枠 */
+.wa-box{padding:0 0 6px;border:1px solid #7D93B2;border-radius:0;background:#EEF2F7;align-items:stretch;min-width:180px}
+.wa-box>.wa-node{max-width:none;width:100%;border:none;border-radius:0;background:#5E7EA6;color:#fff;justify-content:flex-start}
+.wa-box>.wa-node .wa-ni{color:#fff !important}
+.wa-box>.wa-node .wa-nt span{color:#E3EAF3}
+.wa-box>.wa-node:hover{background:#4E6E96}
+.wa-box>.wa-node.sel{background:#2F5F96;box-shadow:inset 0 0 0 2px #FFD24A}
+.wa-box>.wa-plus,.wa-box>.wa-branches{align-self:center}
+.wa-branches{gap:6px;padding:6px 6px 0;margin-top:0}
+.wa-branch{padding:0 0 6px;border:1px solid #B7C3D3;border-top:none;background:#fff;min-width:150px}
+.wa-bname{display:block;width:100%;text-align:center;padding:1px 6px;background:#7F97B8;color:#fff;border-radius:0;font-weight:600}
+.wa-main.narrow .wa-box{min-width:0}
+/* 変数一覧：本物の列 */
+.wa-vgrid{min-width:640px}
+.wa-vgrid th{white-space:nowrap}
+.wa-vg{color:var(--ws);white-space:nowrap}
+.wa-cc{text-align:center}.wa-cc input{width:auto !important}
+.wa-ftabs{overflow-x:auto;scrollbar-width:thin}
+.wa-ftabs button{white-space:nowrap}
+.wa-ftres{margin-left:auto;border-left:1px solid var(--w2)}
+.wa-pht{justify-content:center}
+/* ステータスバー：灰色 */
+.wa-status{background:var(--w1);color:var(--wt);border-top:1px solid var(--w3);padding:3px 10px}
+.wa-serr{color:#C42B1C}
+@media (max-width:640px){.wa-toolbar .wa-ti:disabled,.wa-toolbar .wa-vsep,.wa-speed{display:none}.wa-ftool{display:none}}
 /* AWS：本物のコンソールの見た目に寄せる（公開デザイントークン Cloudscape visual refresh の色・角丸・文字サイズ。ロゴ・アイコン画像は使わない） */
 .aw{--a-nav:#161d26;--a-nav2:#161d26;--a-bg:#fff;--a-line:#c6c6cd;--a-line2:#8c8c94;--a-ink:#0f141a;--a-sub:#656871;--a-blue:#006ce0;--a-blue-soft:#f0fbff;--a-red:#db0000;--a-red-soft:#fff5f5;--a-green:#00802f;--a-green-soft:#effff1;--a-warn:#855900;
   --a-div:#ebebf0;--a-shadow:0 0 1px 1px #e9ebed,0 1px 8px 2px rgba(0,7,22,.12);
