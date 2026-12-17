@@ -116,6 +116,132 @@ function lessonBodyHTML(l, focusKey) {
   }).join("");
 }
 
+/* ---------- 長文の読み方の補助（レッスン画面だけ。問題中のシートでは使わない＝答えが分かってしまうため） ----------
+   マーカー：そのレッスンの問題で答えになる言葉（試験に出る言葉）／点線：用語（タップで説明）／波線：まちがえやすい所
+   かくして覚える：マーカーの言葉を赤シートのように隠し、タップでめくる */
+let moreOpenId = null; // 補助の切り替えで描き直すとき「くわしく読む」を開いたままにする
+const AID_MODES = [{ m: "mark", name: "マーカー" }, { m: "hide", name: "かくして覚える" }, { m: "plain", name: "なし" }];
+const amode = () => (AID_MODES.some((x) => x.m === S.set.amode) ? S.set.amode : "mark");
+const CAUTION_RE = /注意|混同|取り違え|間違え|まちがえ|誤り|としない|ではありません|ではない|わけではありません|ひっかけ|紛らわしい|逆です|ではなく/;
+// 数字だけの答え（計算問題の答え「15」「1101」など）は言葉ではないので印を付けない
+const NUMERIC_KEY = /^[\d\s.,+\-−×÷=%％()（）／/:：]*\d[\d\s.,+\-−×÷=%％()（）／/:：]*$/;
+const isAsciiWord = (c) => /[A-Za-z0-9]/.test(c || "");
+function lessonAidData(l, D) {
+  const pointDesc = new Map();
+  for (const s of l.sections || []) if (s.heading === POINTS_HEADING) for (const line of s.body.split("\n")) {
+    const t = line.replace(/^・/, ""); const at = t.indexOf("："); if (at > 0) pointDesc.set(t.slice(0, at), t.slice(at + 1));
+  }
+  const keys = new Map(); // 言葉 → 答えになる問題数
+  for (const f of ["basicQuizIds", "quizIds", "drillQuizIds", "challengeQuizIds"]) for (const id of l[f] || []) {
+    const q = D.byId.get(id); if (!q) continue;
+    const k = answerKey(q); if (k.length >= 2 && k.length <= 24 && !NUMERIC_KEY.test(k)) keys.set(k, (keys.get(k) || 0) + 1);
+  }
+  const terms = new Map(), allTerms = new Map();
+  for (const t of D.terms || []) if (t.term && t.term.length >= 2) { allTerms.set(t.term, t); if (!keys.has(t.term)) terms.set(t.term, t); }
+  // 長い語を先に（「Amazon EC2」を「EC2」より先に拾う）
+  const cands = [...[...keys.keys()].map((w) => ({ w, k: "kw" })), ...[...terms.keys()].map((w) => ({ w, k: "tm" }))].sort((a, b) => b.w.length - a.w.length);
+  return { keys, terms, allTerms, pointDesc, cands, mode: amode() };
+}
+// 1つの文に印を付けた HTML（used：この節ですでに印を付けた言葉。1節に1回だけ付けて、うるさくしない）
+function aidMarkText(text, A, used) {
+  const spans = [];
+  for (const c of A.cands) {
+    if (used.has(c.w)) continue;
+    let from = 0, at;
+    while ((at = text.indexOf(c.w, from)) >= 0) {
+      const end = at + c.w.length;
+      const bad = (isAsciiWord(c.w[0]) && isAsciiWord(text[at - 1])) || (isAsciiWord(c.w.at(-1)) && isAsciiWord(text[end]));
+      if (!bad && !spans.some((s) => at < s.end && end > s.at)) { spans.push({ at, end, ...c }); used.add(c.w); break; }
+      from = at + 1;
+    }
+  }
+  spans.sort((a, b) => a.at - b.at);
+  let out = "", p = 0;
+  for (const s of spans) {
+    out += esc(text.slice(p, s.at));
+    const w = esc(s.w);
+    out += s.k === "kw"
+      ? `<mark class="kw${A.mode === "hide" ? " hid" : ""}" role="button" tabindex="0" data-k="${w}"${A.mode === "hide" ? ` aria-label="かくした言葉。押すと表示"` : ""}>${w}</mark>`
+      : `<span class="tm" role="button" tabindex="0" data-t="${w}">${w}</span>`;
+    p = s.end;
+  }
+  return out + esc(text.slice(p));
+}
+function aidBodyHTML(body, A) {
+  if (body.includes("```")) return `<div class="lp">${rich(body)}</div>`;
+  const used = new Set();
+  const line = (t) => (t.match(/[^。]+。?/g) || [t]).map((s) => {
+    const h = aidMarkText(s, A, used);
+    return CAUTION_RE.test(s) ? `<span class="ct">${h}</span>` : h;
+  }).join("");
+  return body.split(/\n{2,}/).map((block) => {
+    const ls = block.split("\n").filter((x) => x.trim());
+    let out = "", li = [];
+    const flush = () => { if (li.length) { out += `<ul class="lb">${li.map((x) => `<li>${x}</li>`).join("")}</ul>`; li = []; } };
+    for (const x of ls) { if (/^[・●■]/.test(x)) li.push(line(x.replace(/^[・●■]\s*/, ""))); else { flush(); out += `<p class="lpp">${line(x)}</p>`; } }
+    flush();
+    return out;
+  }).join("");
+}
+function lessonAidHTML(l, D) {
+  const A = lessonAidData(l, D);
+  if (A.mode === "plain") return `${aidBarHTML(A)}${lessonBodyHTML(l)}`;
+  const body = (l.sections || []).map((s) => {
+    if (s.heading !== POINTS_HEADING) return `<h2>${esc(s.heading)}</h2>${aidBodyHTML(s.body, A)}`;
+    const items = s.body.split("\n").map((x) => x.replace(/^・/, "")).filter(Boolean).map((x) => {
+      const at = x.indexOf("："); const key = at > 0 ? x.slice(0, at) : ""; const desc = at > 0 ? x.slice(at + 1) : x;
+      const kb = !key ? "" : A.mode === "hide" ? `<b><mark class="kw hid" role="button" tabindex="0" data-k="${esc(key)}" aria-label="かくした言葉。押すと表示">${esc(key)}</mark></b>` : `<b>${esc(key)}</b>`;
+      return `<li>${kb}<span>${esc(desc)}</span></li>`;
+    });
+    return `<h2>出題ポイント</h2><p class="cap" style="margin:0 0 8px">${A.mode === "hide" ? "説明を読んで、かくれた言葉を思い出してから押してください。" : "問題で問われる言葉と、その意味です。"}</p><ul class="points">${items.join("")}</ul>`;
+  }).join("");
+  return `${aidBarHTML(A)}<div class="aid-body" data-mode="${A.mode}">${body}</div>`;
+}
+function aidBarHTML(A) {
+  const seg = `<div class="aid-seg" role="radiogroup" aria-label="読み方の補助">${AID_MODES.map((x) => `<button class="aid-opt${x.m === A.mode ? " on" : ""}" role="radio" aria-checked="${x.m === A.mode}" data-a="${x.m}">${x.name}</button>`).join("")}</div>`;
+  const legend = A.mode === "mark" ? `<p class="aid-legend"><span><mark class="kw sample">言葉</mark>試験に出る</span><span><span class="tm sample">言葉</span>用語（押すと説明）</span><span><span class="ct sample">文</span>まちがえやすい</span></p>`
+    : A.mode === "hide" ? `<div class="aid-hide"><span class="cap" id="aid-count"></span><span class="aid-hide-btns"><button class="btn btn-ghost btn-sm" id="aid-all">全部めくる</button><button class="btn btn-ghost btn-sm" id="aid-again">もう一度かくす</button></span></div>` : "";
+  return `<div class="aid-bar">${seg}${legend}</div>`;
+}
+// 説明の吹き出し（用語・試験に出る言葉）
+function aidTip(el, html) {
+  document.getElementById("aid-tip")?.remove();
+  const tip = document.createElement("div");
+  tip.id = "aid-tip"; tip.className = "aid-tip"; tip.setAttribute("role", "dialog"); tip.innerHTML = html;
+  document.body.appendChild(tip);
+  const r = el.getBoundingClientRect(); const w = Math.min(320, innerWidth - 24);
+  tip.style.width = w + "px";
+  tip.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2)) + scrollX + "px";
+  const below = r.bottom + 8 + tip.offsetHeight < innerHeight;
+  tip.style.top = (below ? r.bottom + 8 : r.top - 8 - tip.offsetHeight) + scrollY + "px";
+  const off = (e) => { if (e.type === "keydown" && e.key !== "Escape") return; if (e.type === "pointerdown" && (tip.contains(e.target) || e.target === el)) return; tip.remove(); removeEventListener("pointerdown", off, true); removeEventListener("keydown", off, true); removeEventListener("scroll", off, true); };
+  setTimeout(() => { addEventListener("pointerdown", off, true); addEventListener("keydown", off, true); addEventListener("scroll", off, true); });
+}
+function bindAid(root, l, D, rerender) {
+  if (!root) return;
+  const A = lessonAidData(l, D);
+  root.querySelectorAll(".aid-opt").forEach((b) => b.addEventListener("click", () => { S.set.amode = b.dataset.a; save(); rerender(); }));
+  const hidden = () => root.querySelectorAll("mark.kw.hid");
+  const all = root.querySelectorAll(".aid-body mark.kw").length;
+  const count = () => { const c = $("#aid-count", root); if (c) c.textContent = `かくした言葉 ${all}個・めくった ${all - hidden().length}個`; };
+  const act = (el) => {
+    if (el.matches("mark.kw.hid")) { el.classList.remove("hid"); el.classList.add("open"); el.removeAttribute("aria-label"); count(); return; }
+    if (el.matches("mark.kw")) {
+      const k = el.dataset.k; const n = A.keys.get(k) || 0; const d = A.pointDesc.get(k) || A.allTerms.get(k)?.shortDescription;
+      return aidTip(el, `<span class="aid-tip-tag">試験に出る言葉</span><b>${esc(k)}</b>${d ? `<p>${esc(d)}</p>` : ""}<p class="cap">このレッスンの問題で ${n}問の答えになる言葉です${n >= 3 ? "（よく出ます）" : ""}。</p>`);
+    }
+    if (el.matches(".tm")) {
+      const t = A.terms.get(el.dataset.t); if (!t) return;
+      return aidTip(el, `<span class="aid-tip-tag tm-tag">用語</span><b>${esc(t.term)}</b><p>${esc(t.shortDescription || "")}</p>${t.examPoint ? `<p class="cap">試験では：${esc(t.examPoint)}</p>` : ""}`);
+    }
+  };
+  root.addEventListener("click", (e) => { const el = e.target.closest(".aid-body mark.kw, .aid-body .tm"); if (el) act(el); });
+  root.addEventListener("keydown", (e) => { if (e.key !== "Enter" && e.key !== " ") return; const el = e.target.closest?.(".aid-body mark.kw, .aid-body .tm"); if (el) { e.preventDefault(); act(el); } });
+  $("#aid-all", root)?.addEventListener("click", () => { hidden().forEach((m) => { m.classList.remove("hid"); m.classList.add("open"); m.removeAttribute("aria-label"); }); count(); });
+  $("#aid-again", root)?.addEventListener("click", () => { root.querySelectorAll(".aid-body mark.kw").forEach((m) => { m.classList.add("hid"); m.classList.remove("open"); m.setAttribute("aria-label", "かくした言葉。押すと表示"); }); count(); });
+  count();
+}
+
 /* 問題の途中で教材を開くシート。画面を移動しないので、解きかけの状態はそのまま残る。 */
 function openLessonSheet(l, focusKey, opener, opt = {}) {
   closeLessonSheet();
@@ -587,7 +713,7 @@ async function viewLesson(id) {
       <span class="tag">${esc(domainInfo(l.domain)?.shortTitle || "")}・約${l.estimatedMinutes || 5}分</span>
       <h1 class="h-title" style="margin:10px 0 8px">${esc(l.title)}</h1>
       ${l.summary ? `<div class="note" style="margin:0 0 8px"><b>要点</b><br>${esc(l.summary)}</div>` : ""}
-      ${D.cards?.[l.id] ? `${modeSwitchHTML(l)}${lmode() === "long" ? `<div class="lesson-long">${lessonBodyHTML(l)}</div>` : `${cardUnitsHTML(l, D.cards[l.id])}<details class="card more"><summary>くわしく読む（長文・約${l.estimatedMinutes || 5}分）</summary><div class="lesson-long">${lessonBodyHTML(l)}</div></details>`}` : lessonBodyHTML(l)}
+      ${D.cards?.[l.id] ? `${modeSwitchHTML(l)}${lmode() === "long" ? `<div class="lesson-long" id="aid-root">${lessonAidHTML(l, D)}</div>` : `${cardUnitsHTML(l, D.cards[l.id])}<details class="card more"${moreOpenId === l.id ? " open" : ""}><summary>くわしく読む（長文・約${l.estimatedMinutes || 5}分）</summary><div class="lesson-long" id="aid-root">${lessonAidHTML(l, D)}</div></details>`}` : `<div id="aid-root">${lessonAidHTML(l, D)}</div>`}
     </article>
     <div class="stack" style="margin-top:24px">
       ${qn ? `<a class="btn btn-cta btn-block" href="#/quiz/lesson/${l.id}" id="lq">読んだ内容を${Math.min(qn, SET_SIZE)}問で確かめる</a>` : ""}
@@ -597,6 +723,8 @@ async function viewLesson(id) {
   const mark = () => { if (!st.lessons.includes(l.id)) { st.lessons.push(l.id); const d = (S.days[dayKey()] ||= {}); d._l = (d._l || 0) + 1; save(); } };
   $("#lq")?.addEventListener("click", mark);
   document.querySelectorAll(".lm-opt").forEach((b) => b.addEventListener("click", () => { S.set.lmode = b.dataset.m; save(); viewLesson(id); }));
+  // 補助の切り替えは、いま読んでいる所（スクロール位置）を保ったまま描き直す
+  bindAid($("#aid-root"), l, D, () => { const y = scrollY; moreOpenId = $("details.more")?.open ? l.id : null; viewLesson(id).then(() => scrollTo(0, y)); });
   $("#ln")?.addEventListener("click", mark);
   $("#lm").addEventListener("click", () => { if (st.lessons.includes(l.id)) { st.lessons = st.lessons.filter((x) => x !== l.id); save(); } else mark(); viewLesson(id); toast("保存しました"); });
 }
