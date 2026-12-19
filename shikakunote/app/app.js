@@ -685,11 +685,12 @@ function drawDone() {
   const nl = nextLessonOf(Q.D, st);
   // レッスンの確認問題のあと：次のレッスンか、別の確認問題か。確認問題を全部解いたら、次のレッスンかランダム問題か
   const ql = Q.mode === "lesson" ? Q.D.lessons.find((x) => x.id === Q.arg) : null;
-  let more = "";
+  let more = "", lead = "";
   if (ql) {
     const rest = (ql.quizIds || []).filter((id) => Q.D.byId.has(id) && !st.r[id]).length;
     const dn = (ql.drillQuizIds || []).filter((id) => Q.D.byId.has(id)).length;
-    if (rest) more = `<a class="btn btn-secondary btn-block" href="#/quiz/lesson/${ql.id}?k=${Date.now()}" id="moreQ">別の確認問題へ（${Math.min(rest, SET_SIZE)}問）</a>`;
+    // 同じレッスンの確認問題が残っていれば、それを一番上の大きいボタンにする（次のレッスンはその下）
+    if (rest) lead = `<div class="stack" style="margin-top:16px"><a class="btn btn-cta btn-block" href="#/quiz/lesson/${ql.id}?k=${Date.now()}" id="moreQ">次の問題へ：確認問題（${Math.min(rest, SET_SIZE)}問）</a></div>`;
     else if (dn) more = `<a class="btn btn-secondary btn-block" href="#/quiz/drill/${ql.id}" id="moreQ">ランダム問題へ（${Math.min(dn, DRILL_SIZE)}問）</a>`;
   }
   // 次のレッスンへ進むか選ぶところに、この資格全体の進み具合を出す（達成感のため）
@@ -703,11 +704,12 @@ function drawDone() {
       <p class="muted" style="margin:0">${okN === n ? "全問正解。この調子です。" : missed.length ? `間違えた${missed.length}問は復習に入れました。明日またどうぞ。` : "おつかれさまでした。"}</p>
       <p class="cap" style="margin:10px 0 0">今日は全資格で ${tc}問（目標 ${goal}問）・連続 ${streak()}日</p>
     </section>
+    ${lead}
     ${prog}
     <div class="stack" style="margin-top:16px">
-      ${ql && nl ? `<a class="btn btn-cta btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>${more}` : ""}
+      ${ql && nl ? `<a class="btn ${lead ? "btn-secondary" : "btn-cta"} btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>${more}` : ""}
       ${missed.length ? `<a class="btn ${ql && nl ? "btn-secondary" : "btn-cta"} btn-block" href="#/quiz/ids/${missed.join(",")}">間違えた${missed.length}問をもう一度</a>` : ""}
-      ${ql && nl ? "" : nl ? `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>${more}` : more || `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/quiz/${Q.mode === "d" ? "d/" + Q.D.byId.get(Q.ids[0]).domain : "mix"}?n=2" data-two>あと2問だけ（約1分）</a>`}
+      ${ql && nl ? "" : nl ? `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>${more}` : more || lead ? more : `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/quiz/${Q.mode === "d" ? "d/" + Q.D.byId.get(Q.ids[0]).domain : "mix"}?n=2" data-two>あと2問だけ（約1分）</a>`}
       <a class="btn btn-ghost btn-block" href="#/home">今日はここまで</a>
     </div>`);
   topbar("back", "#/home", "結果");
