@@ -1273,3 +1273,19 @@ mark.kw.open{animation:kwOpen .3s var(--ease)}
 .aid-tip-tag.tm-tag{background:var(--blue-soft);color:var(--navy)}
 @keyframes tipIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){mark.kw.open,.aid-tip{animation:none}}
+
+/* 読み方の補助：カード（サクッと・ふつう）でも使う／よく出る言葉・数字 */
+:root{--mkhot:#FFC14D}
+:root[data-theme="dark"]{--mkhot:#94501a}
+.aid-card{white-space:normal}
+.aid-card .lpp{margin:0 0 8px;font-size:inherit;line-height:inherit}
+.aid-card .lpp:last-child,.aid-card .lb:last-child{margin-bottom:0}
+.aid-card .lb li{font-size:inherit;line-height:inherit}
+.aid-bar-sm{margin:10px 0 0;padding:0;border:none;box-shadow:none;background:none}
+.aid-bar-sm .aid-opt{min-height:32px;font-size:13px}
+.us .aid-bar-sm{margin:0 0 var(--s3)}
+mark.kw.hot{background:linear-gradient(transparent 38%,var(--mkhot) 38%)}
+mark.kw.hot:hover{background:linear-gradient(transparent 20%,var(--mkhot) 20%)}
+b.nm{font-weight:800;color:var(--navy);box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--blue) 40%,transparent)}
+mark.kw.nm.hid{font-weight:800}
+mark.kw.hid,mark.kw.hot.hid,mark.kw.hot.hid:hover{background:var(--hide)}

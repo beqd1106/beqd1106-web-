@@ -1,6 +1,6 @@
 // 資格note Web — ビルドなしの1ページアプリ（hashルーティング）
 // 進捗はこのブラウザの localStorage にだけ保存する（ログイン・同期なし）。
-const DATA_V = "20261216a";
+const DATA_V = "20261219a";
 const STORE_KEY = "shikakunote.web.v1";
 const INTERVALS = [1, 3, 7, 14, 30]; // iOS版と同じ間隔反復
 const SET_SIZE = 5;
@@ -126,6 +126,10 @@ const CAUTION_RE = /注意|混同|取り違え|間違え|まちがえ|誤り|と
 // 数字だけの答え（計算問題の答え「15」「1101」など）は言葉ではないので印を付けない
 const NUMERIC_KEY = /^[\d\s.,+\-−×÷=%％()（）／/:：]*\d[\d\s.,+\-−×÷=%％()（）／/:：]*$/;
 const isAsciiWord = (c) => /[A-Za-z0-9]/.test(c || "");
+// 試験で問われやすい「数字＋単位」（99.9%・30日・3つ など）。「1つの」「1回」のような言い回しは除く
+const NUM_RE = /(?<![A-Za-z0-9.,])(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(?:%|％|か月|ヶ月|カ月|ミリ秒|営業日|時間|年|日|分(?![探木割])|秒|週|回|個|件|行|列|人|円|倍|段階|つ|種類|階層|文字|桁|ビット|バイト|[GTMK]B|万|億|台|点|問)/g;
+const NUM_SKIP = /^1(?:つ|回|台|人|件|個|行|列|文字|点|問|日|年)$/;
+const HOT = 3; // このレッスンの問題で3問以上の答えになる言葉は「よく出る」
 function lessonAidData(l, D) {
   const pointDesc = new Map();
   for (const s of l.sections || []) if (s.heading === POINTS_HEADING) for (const line of s.body.split("\n")) {
@@ -140,7 +144,10 @@ function lessonAidData(l, D) {
   for (const t of D.terms || []) if (t.term && t.term.length >= 2) { allTerms.set(t.term, t); if (!keys.has(t.term)) terms.set(t.term, t); }
   // 長い語を先に（「Amazon EC2」を「EC2」より先に拾う）
   const cands = [...[...keys.keys()].map((w) => ({ w, k: "kw" })), ...[...terms.keys()].map((w) => ({ w, k: "tm" }))].sort((a, b) => b.w.length - a.w.length);
-  return { keys, terms, allTerms, pointDesc, cands, mode: amode() };
+  // よく出る：答えになる回数が上位4分の1、かつ3問以上
+  const cs = [...keys.values()].sort((x, y) => y - x); const hotMin = Math.max(HOT, cs[Math.floor(cs.length / 4)] || Infinity);
+  const hot = new Set([...keys].filter(([, n]) => n >= hotMin).map(([k]) => k));
+  return { keys, hot, terms, allTerms, pointDesc, cands, mode: amode() };
 }
 // 1つの文に印を付けた HTML（used：この節ですでに印を付けた言葉。1節に1回だけ付けて、うるさくしない）
 function aidMarkText(text, A, used) {
@@ -155,14 +162,21 @@ function aidMarkText(text, A, used) {
       from = at + 1;
     }
   }
+  for (const m of text.matchAll(NUM_RE)) {
+    const w = m[0].replace(/\s+/g, ""); const at = m.index, end = at + m[0].length;
+    if (!NUM_SKIP.test(w) && !spans.some((s) => at < s.end && end > s.at)) spans.push({ at, end, w: m[0], k: "nm" });
+  }
   spans.sort((a, b) => a.at - b.at);
+  const hide = A.mode === "hide"; const hl = ` aria-label="かくした言葉。押すと表示"`;
   let out = "", p = 0;
   for (const s of spans) {
     out += esc(text.slice(p, s.at));
     const w = esc(s.w);
     out += s.k === "kw"
-      ? `<mark class="kw${A.mode === "hide" ? " hid" : ""}" role="button" tabindex="0" data-k="${w}"${A.mode === "hide" ? ` aria-label="かくした言葉。押すと表示"` : ""}>${w}</mark>`
-      : `<span class="tm" role="button" tabindex="0" data-t="${w}">${w}</span>`;
+      ? `<mark class="kw${A.hot.has(s.w) ? " hot" : ""}${hide ? " hid" : ""}" role="button" tabindex="0" data-k="${w}"${hide ? hl : ""}>${w}</mark>`
+      : s.k === "nm"
+        ? hide ? `<mark class="kw nm hid" role="button" tabindex="0" data-n="${w}"${hl}>${w}</mark>` : `<b class="nm">${w}</b>`
+        : `<span class="tm" role="button" tabindex="0" data-t="${w}">${w}</span>`;
     p = s.end;
   }
   return out + esc(text.slice(p));
@@ -183,6 +197,11 @@ function aidBodyHTML(body, A) {
     return out;
   }).join("");
 }
+// カード1枚の本文と例（サクッと・ふつうモード）。補助が「なし」なら今までどおり
+function cardTextHTML(k, A, cls) {
+  if (A.mode === "plain") return `<div class="${cls}-body">${rich(k.body)}</div>${k.ex ? `<div class="cd-ex"><span>例</span><p>${esc(k.ex)}</p></div>` : ""}`;
+  return `<div class="${cls}-body aid-body aid-card" data-mode="${A.mode}">${aidBodyHTML(k.body, A)}</div>${k.ex ? `<div class="cd-ex aid-body" data-mode="${A.mode}"><span>例</span><p>${aidMarkText(k.ex, A, new Set())}</p></div>` : ""}`;
+}
 function lessonAidHTML(l, D) {
   const A = lessonAidData(l, D);
   if (A.mode === "plain") return `${aidBarHTML(A)}${lessonBodyHTML(l)}`;
@@ -197,9 +216,10 @@ function lessonAidHTML(l, D) {
   }).join("");
   return `${aidBarHTML(A)}<div class="aid-body" data-mode="${A.mode}">${body}</div>`;
 }
-function aidBarHTML(A) {
+function aidBarHTML(A, compact) {
   const seg = `<div class="aid-seg" role="radiogroup" aria-label="読み方の補助">${AID_MODES.map((x) => `<button class="aid-opt${x.m === A.mode ? " on" : ""}" role="radio" aria-checked="${x.m === A.mode}" data-a="${x.m}">${x.name}</button>`).join("")}</div>`;
-  const legend = A.mode === "mark" ? `<p class="aid-legend"><span><mark class="kw sample">言葉</mark>試験に出る</span><span><span class="tm sample">言葉</span>用語（押すと説明）</span><span><span class="ct sample">文</span>まちがえやすい</span></p>`
+  if (compact) return `<div class="aid-bar aid-bar-sm">${seg}</div>`;
+  const legend = A.mode === "mark" ? `<p class="aid-legend"><span><mark class="kw sample">言葉</mark>試験に出る</span><span><mark class="kw hot sample">言葉</mark>よく出る</span><span><b class="nm sample">30日</b>数字</span><span><span class="tm sample">言葉</span>用語（押すと説明）</span><span><span class="ct sample">文</span>まちがえやすい</span></p>`
     : A.mode === "hide" ? `<div class="aid-hide"><span class="cap" id="aid-count"></span><span class="aid-hide-btns"><button class="btn btn-ghost btn-sm" id="aid-all">全部めくる</button><button class="btn btn-ghost btn-sm" id="aid-again">もう一度かくす</button></span></div>` : "";
   return `<div class="aid-bar">${seg}${legend}</div>`;
 }
@@ -226,17 +246,19 @@ function bindAid(root, l, D, rerender) {
   const count = () => { const c = $("#aid-count", root); if (c) c.textContent = `かくした言葉 ${all}個・めくった ${all - hidden().length}個`; };
   const act = (el) => {
     if (el.matches("mark.kw.hid")) { el.classList.remove("hid"); el.classList.add("open"); el.removeAttribute("aria-label"); count(); return; }
+    if (el.matches(".nm")) return;
     if (el.matches("mark.kw")) {
       const k = el.dataset.k; const n = A.keys.get(k) || 0; const d = A.pointDesc.get(k) || A.allTerms.get(k)?.shortDescription;
-      return aidTip(el, `<span class="aid-tip-tag">試験に出る言葉</span><b>${esc(k)}</b>${d ? `<p>${esc(d)}</p>` : ""}<p class="cap">このレッスンの問題で ${n}問の答えになる言葉です${n >= 3 ? "（よく出ます）" : ""}。</p>`);
+      return aidTip(el, `<span class="aid-tip-tag">試験に出る言葉</span><b>${esc(k)}</b>${d ? `<p>${esc(d)}</p>` : ""}<p class="cap">このレッスンの問題で ${n}問の答えになる言葉です${A.hot.has(k) ? "（よく出ます）" : ""}。</p>`);
     }
     if (el.matches(".tm")) {
       const t = A.terms.get(el.dataset.t); if (!t) return;
       return aidTip(el, `<span class="aid-tip-tag tm-tag">用語</span><b>${esc(t.term)}</b><p>${esc(t.shortDescription || "")}</p>${t.examPoint ? `<p class="cap">試験では：${esc(t.examPoint)}</p>` : ""}`);
     }
   };
-  root.addEventListener("click", (e) => { const el = e.target.closest(".aid-body mark.kw, .aid-body .tm"); if (el) act(el); });
-  root.addEventListener("keydown", (e) => { if (e.key !== "Enter" && e.key !== " ") return; const el = e.target.closest?.(".aid-body mark.kw, .aid-body .tm"); if (el) { e.preventDefault(); act(el); } });
+  const SEL = "mark.kw:not(.sample), .tm:not(.sample)";
+  root.addEventListener("click", (e) => { const el = e.target.closest(SEL); if (el) { e.stopPropagation(); act(el); } });
+  root.addEventListener("keydown", (e) => { if (e.key !== "Enter" && e.key !== " ") return; const el = e.target.closest?.(SEL); if (el) { e.preventDefault(); e.stopPropagation(); act(el); } });
   $("#aid-all", root)?.addEventListener("click", () => { hidden().forEach((m) => { m.classList.remove("hid"); m.classList.add("open"); m.removeAttribute("aria-label"); }); count(); });
   $("#aid-again", root)?.addEventListener("click", () => { root.querySelectorAll(".aid-body mark.kw").forEach((m) => { m.classList.add("hid"); m.classList.remove("open"); m.setAttribute("aria-label", "かくした言葉。押すと表示"); }); count(); });
   count();
@@ -1297,21 +1319,21 @@ function drawCard(dir = 0) {
     inner = `<div class="cd-face">
       <span class="cd-kicker">${esc(unit.title)}</span>
       <h2 class="cd-head">${esc(k.head)}</h2>
-      <div class="cd-body">${rich(k.body)}</div>
-      ${k.ex ? `<div class="cd-ex"><span>例</span><p>${esc(k.ex)}</p></div>` : ""}
+      ${cardTextHTML(k, lessonAidData(l, C.D), "cd")}
     </div>`;
   }
   const isQuiz = k.t === "quiz"; const multi = isQuiz && C.D.byId.get(k.q).correctAnswers.length > 1;
   const canNext = !isQuiz || C.ans;
   const nextLabel = isQuiz && !C.ans ? (multi ? "答え合わせ" : "選ぶと答え合わせ") : i === unit.cards.length - 1 ? "この区切りを終える" : "次へ";
   render(`<div class="cd" data-dir="${dir}">
-    <div class="cd-top"><div class="cd-row"><span class="cap">区切り ${ui + 1}/${cd.units.length}・${esc(l.title)}</span>${bookBtn()}</div><div class="cd-segs" aria-label="${i + 1}/${unit.cards.length}枚目">${segs}</div></div>
+    <div class="cd-top"><div class="cd-row"><span class="cap">区切り ${ui + 1}/${cd.units.length}・${esc(l.title)}</span>${bookBtn()}</div><div class="cd-segs" aria-label="${i + 1}/${unit.cards.length}枚目">${segs}</div>${aidBarHTML(lessonAidData(l, C.D), true)}</div>
     <div class="cd-stage" id="cdStage">${inner}</div>
     <div class="cd-act">
       <button class="btn btn-ghost cd-prev" id="cdPrev" ${i === 0 ? "disabled" : ""} aria-label="前のカード">${I.back}</button>
       <button class="btn ${canNext ? "btn-cta" : "btn-secondary"} btn-block" id="cdNext" ${!canNext && !(multi && C.sel?.size) ? "disabled" : ""}>${nextLabel}</button>
     </div>
   </div>`);
+  bindAid($(".cd"), l, C.D, () => drawCard());
   $("#cdPrev").addEventListener("click", cardPrev);
   $("#cdBook").addEventListener("click", (e) => { if (isQuiz && !C.ans) peekMark([C.i]); openLessonSheet(l, null, e.currentTarget, { back: "カードに戻る", near: k.t === "quiz" ? C.D.byId.get(k.q).question + (C.ans ? C.D.byId.get(k.q).explanation : "") : k.head + k.body }); });
   $("#cdNext").addEventListener("click", () => (isQuiz && !C.ans ? cardSubmit() : cardNext()));
@@ -1324,7 +1346,7 @@ function drawCard(dir = 0) {
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
     if (dx < 0) cardNext(); else cardPrev();
   });
-  if (!isQuiz) st.addEventListener("click", (e) => { if (!e.target.closest("button,a")) cardNext(); });
+  if (!isQuiz) st.addEventListener("click", (e) => { if (!e.target.closest("button,a,mark.kw,.tm")) cardNext(); });
 }
 /* ふつうモード：区切りのカードを縦に並べて読む。問題はその場で答える。 */
 function quizBlockHTML(q, idx, a, sel) {
@@ -1343,9 +1365,10 @@ function quizBlockHTML(q, idx, a, sel) {
 }
 function drawUnitScroll(focus) {
   const { unit, l, cd, ui, D } = C;
+  const A = lessonAidData(l, D);
   const html = unit.cards.map((k, idx) => {
     if (k.t === "quiz") { const s = C.sa[idx]; return quizBlockHTML(D.byId.get(k.q), idx, s?.ans, s?.sel); }
-    return `<div class="us-pt"><h2 class="us-head">${esc(k.head)}</h2><div class="us-body">${rich(k.body)}</div>${k.ex ? `<div class="cd-ex"><span>例</span><p>${esc(k.ex)}</p></div>` : ""}</div>`;
+    return `<div class="us-pt"><h2 class="us-head">${esc(k.head)}</h2>${cardTextHTML(k, A, "us")}</div>`;
   }).join("");
   const nq = unit.cards.filter((k) => k.t === "quiz").length;
   const answered = Object.values(C.sa).filter((x) => x.ans).length;
@@ -1354,10 +1377,12 @@ function drawUnitScroll(focus) {
     <div class="cd-row"><span class="cap">区切り ${ui + 1}/${cd.units.length}・${esc(l.title)}</span>${bookBtn()}</div>
     <h1 class="h-title us-title">${esc(unit.title)}</h1>
     ${unit.goal ? `<p class="us-goal">${esc(unit.goal)}</p>` : ""}
+    ${aidBarHTML(A, true)}
     <div class="us-list">${html}</div>
     <div class="cd-act us-act"><span class="us-count">${answered}/${nq}問</span><button class="btn ${answered >= nq ? "btn-cta" : "btn-secondary"} btn-block" id="usDone">${answered >= nq ? "この区切りを終える" : "問題に答えて終える"}</button></div>
   </div>`);
   if (focus != null) window.scrollTo(0, y);
+  bindAid($(".us"), l, D, () => drawUnitScroll(true));
   $("#cdBook").addEventListener("click", (e) => { peekMark(unit.cards.map((k, idx) => (k.t === "quiz" && !C.sa[idx]?.ans ? idx : -1)).filter((x) => x >= 0)); openLessonSheet(l, null, e.currentTarget, { back: "カードに戻る", near: unit.title + " " + unit.cards.filter((k) => k.t === "point").map((k) => k.head + k.body).join(" ") }); });
   document.querySelectorAll(".us-q .choice").forEach((b) => b.addEventListener("click", () => usAnswer(Number(b.dataset.i), Number(b.dataset.j))));
   document.querySelectorAll(".us-submit").forEach((b) => b.addEventListener("click", () => usSubmit(Number(b.dataset.i))));
