@@ -41,7 +41,7 @@ a{color:var(--blue)}
 .brand{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink);font-weight:800;font-size:15px;white-space:nowrap}
 .brand img{width:28px;height:28px;border-radius:8px}
 .exam-switch{margin-left:auto;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px 6px 14px;border-radius:999px;
-  border:1px solid var(--line);background:var(--card);box-shadow:var(--shadow);font-weight:700;font-size:14px;cursor:pointer;max-width:62vw}
+  border:1px solid var(--line);background:var(--card);box-shadow:var(--shadow);font-weight:700;font-size:14px;cursor:pointer;max-width:62vw;min-width:0;flex:0 1 auto}
 .exam-switch span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .exam-switch svg{flex:none;color:var(--sub)}
 .exam-switch img{flex:none;width:26px;height:26px;margin:-4px 0 -4px -6px}
@@ -87,7 +87,7 @@ a.card.row{display:flex}
 .btn-cta{background:var(--orange);color:#2a1a05}
 .btn-secondary{background:var(--card);border-color:var(--line);color:var(--navy);box-shadow:var(--shadow)}
 .btn-ghost{background:transparent;color:var(--navy)}
-.btn-block{width:100%;flex:1 1 auto}
+.btn-block{width:100%;flex:1 1 auto;min-width:0;white-space:normal;text-align:center;text-wrap:balance;line-height:1.4;overflow-wrap:break-word}
 .btn-sm{min-height:38px;padding:6px 12px;font-size:14px;border-radius:12px}
 
 /* 次の一手 */
@@ -211,12 +211,12 @@ a.card.row{display:flex}
 .done-mark{color:var(--green);font-size:12px;font-weight:800}
 
 /* カレンダー */
-.seg{display:inline-grid;grid-auto-flow:column;gap:4px;padding:4px;border-radius:12px;background:var(--line)}
-.seg button{min-height:36px;padding:4px 14px;border:none;border-radius:9px;background:none;font-weight:700;font-size:14px;cursor:pointer;color:var(--sub)}
+.seg{display:inline-grid;grid-auto-flow:column;max-width:100%;gap:4px;padding:4px;border-radius:12px;background:var(--line)}
+.seg button{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:36px;padding:4px 14px;border:none;border-radius:9px;background:none;font-weight:700;font-size:14px;cursor:pointer;color:var(--sub)}
 .seg button[aria-pressed="true"]{background:var(--card);color:var(--navy);box-shadow:var(--shadow)}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
 .cal .wd{font-size:12px;color:var(--sub);font-weight:700;padding:4px 0}
-.cal button{aspect-ratio:1;min-height:40px;border:none;border-radius:12px;background:none;font-weight:700;font-size:14px;cursor:pointer;position:relative;color:var(--ink)}
+.cal button{aspect-ratio:1;min-height:0;min-width:0;padding:0;border:none;border-radius:12px;background:none;font-weight:700;font-size:14px;cursor:pointer;position:relative;color:var(--ink)}
 .cal button.l1{background:color-mix(in srgb,var(--orange) 25%,transparent)}
 .cal button.l2{background:color-mix(in srgb,var(--orange) 50%,transparent)}
 .cal button.l3{background:var(--orange);color:#2a1a05}
