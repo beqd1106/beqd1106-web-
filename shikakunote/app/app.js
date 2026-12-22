@@ -5,6 +5,20 @@ const STORE_KEY = "shikakunote.web.v1";
 const INTERVALS = [1, 3, 7, 14, 30]; // iOS版と同じ間隔反復
 const SET_SIZE = 5;
 const DRILL_SIZE = 10; // ランダム問題1回の問題数（iOSと同じ）
+// 同じ回に並べない問題の組（片方を解くと消去法でもう片方が分かってしまうもの）
+const DRILL_APART = [["qd-se5-08", "d-se5-07"]];
+function pickDrill(ids) {
+  const out = [], skipped = [];
+  for (const id of ids) {
+    if (out.length >= DRILL_SIZE) break;
+    const pair = DRILL_APART.find((p) => p.includes(id));
+    if (pair && pair.some((o) => o !== id && out.includes(o))) skipped.push(id);
+    else out.push(id);
+  }
+  // 問題が足りないときだけ、よけた問題で埋める
+  for (const id of skipped) if (out.length < DRILL_SIZE) out.push(id);
+  return out;
+}
 
 /* ---------- 小道具 ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -567,7 +581,7 @@ async function viewQuiz(mode, arg) {
   else if (mode === "one") { ids = pickMix(D, 1).map((q) => q.id); title = "1問だけ"; }
   else if (mode === "d") { ids = pickMix(D, SET_SIZE, arg).map((q) => q.id); title = domainInfo(arg)?.title || "分野別"; }
   else if (mode === "lesson") { const l = D.lessons.find((x) => x.id === arg); const all = (l?.quizIds || []).filter((id) => D.byId.has(id)); ids = [...shuffle(all.filter((id) => !st.r[id])), ...shuffle(all.filter((id) => st.r[id]))].slice(0, SET_SIZE); title = l?.title || "レッスンの確認"; } // まだ解いていない確認問題から出す
-  else if (mode === "drill") { const l = D.lessons.find((x) => x.id === arg); ids = shuffle((l?.drillQuizIds || []).filter((id) => D.byId.has(id))).slice(0, DRILL_SIZE); title = `ランダム問題・${l?.title || ""}`; }
+  else if (mode === "drill") { const l = D.lessons.find((x) => x.id === arg); ids = pickDrill(shuffle((l?.drillQuizIds || []).filter((id) => D.byId.has(id)))); title = `ランダム問題・${l?.title || ""}`; }
   else if (mode === "two") { ids = pickMix(D, 2, arg || undefined).map((q) => q.id); title = "あと2問"; }
   else if (mode === "ids") { ids = arg.split(",").filter((id) => D.byId.has(id)); title = "もう一度"; }
   else { ids = pickMix(D, SET_SIZE).map((q) => q.id); title = "ミックス"; }
