@@ -12,6 +12,12 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url); if (url.origin !== location.origin) return;
   // 音声はSafariが範囲指定(Range)で取りにくるので、サービスワーカーを通さない
   if (url.pathname.includes("/audio/") && url.pathname.endsWith(".mp3")) return;
+  // 講義動画の対応表は増えていくので、ネット優先（つながらない時だけ保存分）
+  if (url.pathname.endsWith("/data/videos.json")) {
+    e.respondWith(fetch(req).then((res) => { if (res.ok) { const cp = res.clone(); caches.open(DATA).then((c) => c.put(req, cp)); } return res; })
+      .catch(() => caches.match(req).then((r) => r || new Response("{}", { headers: { "Content-Type": "application/json" } }))));
+    return;
+  }
   const isData = url.pathname.includes("/data/") || url.pathname.endsWith("/audio/terms/index.json");
   if (isData) {
     e.respondWith(caches.open(DATA).then(async (c) => {
