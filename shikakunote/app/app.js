@@ -738,7 +738,7 @@ async function viewLessons(focus) {
 // 講義動画（YouTube）の対応表。data/videos.json = { 試験キー: { レッスンID: { id: YouTube動画ID, min: 分 } } }。無い回はボタンを出さない
 let VIDEOS = null;
 async function lessonVideo(exam, lid) {
-  if (!VIDEOS) { try { const r = await fetch(`data/videos.json?v=${DATA_V}`); VIDEOS = r.ok ? await r.json() : {}; } catch { VIDEOS = {}; } }
+  if (!VIDEOS) { try { const r = await fetch("data/videos.json", { cache: "no-cache" }); VIDEOS = r.ok ? await r.json() : {}; } catch { VIDEOS = {}; } }
   const v = VIDEOS?.[exam]?.[lid];
   return v && /^[\w-]{11}$/.test(v.id || "") ? v : null;
 }
