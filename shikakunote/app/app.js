@@ -735,8 +735,16 @@ async function viewLessons(focus) {
     return `<h2 class="h-sec" id="dom-${d.id}">${esc(d.title)}</h2><div class="stack">${ls.map((l) => `<a class="card press row" href="#/lesson/${l.id}"><div style="flex:1;min-width:0"><b style="color:var(--navy)">${esc(l.title)}</b><div class="cap">約${l.estimatedMinutes || 5}分 ${st.lessons.includes(l.id) ? '<span class="done-mark">・読了</span>' : nx && l.id === nx.id ? '<span class="next-mark">・次はここ</span>' : ""}</div></div>${I.chev}</a>`).join("")}</div>`; }).join(""));
   if (focus) document.getElementById(`dom-${focus}`)?.scrollIntoView({ block: "start" });
 }
+// 講義動画（YouTube）の対応表。data/videos.json = { 試験キー: { レッスンID: { id: YouTube動画ID, min: 分 } } }。無い回はボタンを出さない
+let VIDEOS = null;
+async function lessonVideo(exam, lid) {
+  if (!VIDEOS) { try { const r = await fetch(`data/videos.json?v=${DATA_V}`); VIDEOS = r.ok ? await r.json() : {}; } catch { VIDEOS = {}; } }
+  const v = VIDEOS?.[exam]?.[lid];
+  return v && /^[\w-]{11}$/.test(v.id || "") ? v : null;
+}
 async function viewLesson(id) {
   const D = await examData(S.exam); const l = D.lessons.find((x) => x.id === id); const st = exState();
+  const vid = l ? await lessonVideo(S.exam, l.id) : null;
   topbar("back", "#/lessons", "レッスン"); tabbar("lessons");
   if (!l) return render(`<div class="empty"><p>レッスンが見つかりません。</p><a class="btn btn-secondary" href="#/lessons">一覧へ</a></div>`);
   const qn = (l.quizIds || []).filter((x) => D.byId.has(x)).length;
@@ -744,6 +752,7 @@ async function viewLesson(id) {
       <span class="tag">${esc(domainInfo(l.domain)?.shortTitle || "")}・約${l.estimatedMinutes || 5}分</span>
       <h1 class="h-title" style="margin:10px 0 8px">${esc(l.title)}</h1>
       ${l.summary ? `<div class="note" style="margin:0 0 8px"><b>要点</b><br>${esc(l.summary)}</div>` : ""}
+      ${vid ? `<a class="card press row lvid" href="https://www.youtube.com/watch?v=${vid.id}" target="_blank" rel="noopener" style="margin:0 0 8px"><span class="ic ic-orange" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none">${I.play}</span><div style="flex:1;min-width:0"><b style="color:var(--navy)">講義動画で聞く</b><div class="cap">約${Number(vid.min) || 10}分・YouTube・流し聞きで覚える</div></div>${I.chev}</a>` : ""}
       ${D.cards?.[l.id] ? `${modeSwitchHTML(l)}${lmode() === "long" ? `<div class="lesson-long" id="aid-root">${lessonAidHTML(l, D)}</div>` : `${cardUnitsHTML(l, D.cards[l.id])}<details class="card more"${moreOpenId === l.id ? " open" : ""}><summary>くわしく読む（長文・約${l.estimatedMinutes || 5}分）</summary><div class="lesson-long" id="aid-root">${lessonAidHTML(l, D)}</div></details>`}` : `<div id="aid-root">${lessonAidHTML(l, D)}</div>`}
     </article>
     <div class="stack" style="margin-top:24px">
