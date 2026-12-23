@@ -35,7 +35,7 @@ export function emptyState() {
   return {
     region: TOKYO,
     iam: { roles: [], pols: [] },
-    vpc: { vpcs: [], subnets: [], igws: [], rtbs: [], nats: [], eips: [], sgs: [], endpoints: [], peerings: [] },
+    vpc: { vpcs: [], subnets: [], igws: [], rtbs: [], nats: [], eips: [], sgs: [], endpoints: [], peerings: [], nacls: [] },
     s3: { buckets: [] },
     ec2: { lts: [], instances: [], tgs: [], lbs: [], asgs: [], snaps: [], vols: [] },
     rds: { dbs: [], groups: [] },
@@ -77,9 +77,35 @@ export function addVpc(S, { id, name, cidr, r = TOKYO }) {
   S.vpc.vpcs.push(v);
   S.vpc.rtbs.push({ id: newId("rtb"), name: "", vpc: v.id, main: true, routes: [{ dest: cidr, target: "local" }], assoc: [], r });
   S.vpc.sgs.push({ id: newId("sg"), name: "default", desc: "default VPC security group", vpc: v.id, inb: [{ type: "すべてのトラフィック", port: "すべて", src: { kind: "sg", v: "self" } }], outb: [{ type: "すべてのトラフィック", port: "すべて", src: { kind: "any" } }], r });
+  // デフォルトのネットワーク ACL（すべて許可）。明示的に関連付けていないサブネットには、これが効く
+  S.vpc.nacls.push({ id: newId("acl"), name: "", vpc: v.id, def: true, inb: [aclRule(100, "すべてのトラフィック", "すべて", "0.0.0.0/0", "allow")], outb: [aclRule(100, "すべてのトラフィック", "すべて", "0.0.0.0/0", "allow")], assoc: [], r });
   return v;
 }
 const sub = (S, vpc, name, az, cidr) => { const s = { id: newId("subnet"), name, vpc: vpc.id, az, cidr, r: vpc.r }; S.vpc.subnets.push(s); return s; };
+
+/* ---------- ネットワーク ACL（ステートレス・番号の小さいルールから順に評価・最後は暗黙の拒否） ---------- */
+export const aclRule = (n, type, port, cidr, act) => ({ n: String(n), type, port: String(port), cidr, act });
+// サブネットに効いているネットワーク ACL（明示的な関連付け → なければ VPC のデフォルト）
+export function naclOf(S, subnet) {
+  if (!subnet) return null; const L = S.vpc.nacls || [];
+  return L.find((a) => a.assoc.includes(subnet.id)) || L.find((a) => a.def && a.vpc === subnet.vpc) || null;
+}
+const ip2n = (ip) => { const c = parseCidr(`${ip}/32`); return c ? c.ip : null; };
+const portIn = (rp, p) => { if (rp === "すべて") return true; const m = /^(\d+)(?:-(\d+))?$/.exec(String(rp).trim()); if (!m) return false; const a = +m[1], b = m[2] ? +m[2] : a; return p >= a && p <= b; };
+// dir："in"（インバウンド・相手はソース）/ "out"（アウトバウンド・相手は送信先）。ACL がない（古い保存データ）ときは許可
+export function naclDecide(acl, dir, port, ip) {
+  if (!acl) return { ok: true, rule: null };
+  const x = ip2n(ip); const rules = [...(dir === "in" ? acl.inb : acl.outb)].sort((a, b) => Number(a.n) - Number(b.n));
+  for (const r of rules) { const c = parseCidr(r.cidr); if (!c || x == null) continue; if (((x & c.mask) >>> 0) === c.base && portIn(r.port, port)) return { ok: r.act === "allow", rule: r }; }
+  return { ok: false, rule: null };
+}
+export const naclAllows = (acl, dir, port, ip) => naclDecide(acl, dir, port, ip).ok;
+// 利用者（インターネット）から、サブネット内の Web サーバーへの HTTPS が往復できるか（行き＝443、帰り＝エフェメラルポート）
+export const EPHEMERAL = [1024, 32768, 49152, 65535];
+export function httpsRoundTrip(S, subnet, ip = "203.0.113.10") {
+  const a = naclOf(S, subnet);
+  return { inOk: naclAllows(a, "in", 443, ip), outOk: EPHEMERAL.every((p) => naclAllows(a, "out", p, ip)) };
+}
 
 /* ---------- 判定の道具（採点と画面の両方で使う） ---------- */
 export const byName = (list, name) => list.find((x) => (x.name || "").trim().toLowerCase() === name);
@@ -191,6 +217,20 @@ export function presignResult(S, b) {
   if (!roleAllows(S, p.role, "s3:GetObject", `arn:aws:s3:::${b.name}/*`)) return { ok: false, code: "403 Forbidden（AccessDenied：URL を発行したロールに s3:GetObject の権限がありません）" };
   return { ok: true, code: "200 OK（ファイルをダウンロードできます）" };
 }
+
+
+/* ---------- 第3弾（お題43〜）で使う判定の道具 ---------- */
+// EC2 のアプリが S3 の暗号化されたファイルを読んだときの結果（S3 の権限 → オブジェクトを暗号化した KMS キーの使用許可、の順）
+export function kmsReadLog(S, inst) {
+  const b = S.s3.buckets.find((x) => x.name === inst.reads); if (!b) return "（ログはまだありません）";
+  const obj = `arn:aws:s3:::${b.name}/${inst.obj || "report.csv"}`;
+  if (!inst.profile) return `GetObject ${obj}\nAn error occurred (AccessDenied)：インスタンスに IAM ロールが付いていないため、認証情報がありません。`;
+  if (!roleAllows(S, inst.profile, "s3:GetObject", `arn:aws:s3:::${b.name}/*`)) return `GetObject ${obj}\nAn error occurred (AccessDenied)：User: arn:aws:sts::123456789012:assumed-role/${inst.profile}/${inst.id} is not authorized to perform: s3:GetObject`;
+  const k = S.kms.keys.find((x) => x.id === b.objKey);
+  if (k && !k.users.includes(inst.profile)) return `GetObject ${obj}\nAn error occurred (AccessDenied)：User: arn:aws:sts::123456789012:assumed-role/${inst.profile}/${inst.id} is not authorized to perform: kms:Decrypt on resource: arn:aws:kms:${TOKYO}:123456789012:key/${k.id} because no identity-based policy allows the kms:Decrypt action（キーポリシーでも許可されていません）`;
+  return `GetObject ${obj}\n200 OK：ファイルを読み込みました（${k ? `SSE-KMS・キー ${k.alias} で復号` : "SSE-S3"}）。`;
+}
+const SSM_POL = "AmazonSSMManagedInstanceCore";
 
 /* ---------- 下準備（前のお題までにできている、という想定のリソース） ---------- */
 function baseNet(S, { twoAz = false, nat = false } = {}) {
@@ -1109,32 +1149,34 @@ export const TASKS = [
   },
   /* 31 --------------------------------------------------------------- */
   {
-    id: "a31", cat: "ネットワーク", level: "実務", type: "build",
-    practice: "プライベートサブネットのサーバーが S3 に大きなファイルを出し入れすると、NAT ゲートウェイ経由では処理したデータ量ぶんの費用がかさみ、通信もインターネット側を回ります。S3・DynamoDB 向けにはゲートウェイ型エンドポイントを付けるのが定番の最適化です。",
-    points: ["ゲートウェイ型エンドポイントは S3 と DynamoDB だけ。ルートテーブルに経路（プレフィックスリスト宛て）が追加される", "通信は AWS のネットワークの中だけを通る（インターネットにも NAT にも出ない）", "セキュリティグループは付かない。細かい制御はエンドポイントポリシーとバケットポリシー（aws:SourceVpce）で行う", "インターフェイス型（PrivateLink）は ENI を作り、オンプレミスやほかの VPC からも届く。S3 では両方の型が選べる", "付けたルートテーブルのサブネットにしか効かない。0.0.0.0/0 → NAT は、S3 以外の通信のために残す"],
-    svc: ["vpc"], app: "VPC", title: "S3 へはゲートウェイ型エンドポイントで（NAT を通さない）",
-    goal: "プライベートサブネット private-a のアプリが S3 を使うとき、NAT ゲートウェイを通らず AWS 内のネットワークだけで届くようにします。",
-    req: ["エンドポイント：サービス com.amazonaws.ap-northeast-1.s3 の「ゲートウェイ型」を app-vpc に作る", "ルートテーブル private-rt に関連付ける（public-rt ではなく、private-a が使うほう）", "private-a から S3 への通信の経路が、NAT ではなくエンドポイントになる", "0.0.0.0/0 → NAT ゲートウェイ の経路は残す（OS の更新など、S3 以外の通信のため）", "private-a をプライベートのままにする（インターネットゲートウェイへの直接の経路を入れない）"],
-    steps: ["VPC → エンドポイント →「エンドポイントを作成」", "サービスで S3 の Gateway を選び、VPC と ルートテーブルを選ぶ", "ルートテーブル private-rt を開き、経路が1行増えたことを確かめる", "上の「採点する」を押す"],
-    note: "app-vpc・private-a（アプリ app-1 がいる）・NAT ゲートウェイ・バケット app-assets-xyz は作ってあります。サブネットの詳細に「S3 への通信の経路」が出るので、作る前後で見比べます。",
+    id: "a31", cat: "ネットワーク", level: "実務", type: "fix",
+    practice: "「エンドポイントを作ったのに、S3 への通信が NAT を通ったまま」はよくある取り違えです。ゲートウェイ型エンドポイントは、関連付けたルートテーブルにしか経路が入りません。どのサブネットがどのルートテーブルを使っているかを、経路から確かめます。",
+    points: ["ゲートウェイ型エンドポイントは S3 と DynamoDB だけ。関連付けたルートテーブルに「S3 のプレフィックスリスト → vpce-…」の経路が入る", "経路は「より具体的なもの」が優先される。S3 宛ては 0.0.0.0/0 → NAT よりエンドポイントの経路が選ばれる", "関連付けるルートテーブルは、作ったあとでも「ルートテーブルの管理」で足したり外したりできる", "エンドポイントにセキュリティグループは付かない。細かい制御はエンドポイントポリシーとバケットポリシー（aws:SourceVpce）", "0.0.0.0/0 → NAT は、S3 以外の通信（OS の更新・外部 API）のために残す"],
+    svc: ["vpc"], app: "VPC", title: "S3 エンドポイントを作ったのに NAT を通っている",
+    symptom: "先週、NAT ゲートウェイの費用を減らすために S3 のゲートウェイ型エンドポイントを作りました。ところが、今月も NAT で処理したデータ量が減っていません。private-a のアプリ app-1 は、毎晩 S3 に大きなファイルを書き込んでいます。",
+    goal: "private-a から S3 への通信が、NAT ではなくエンドポイントを通るように直します。ほかの通信は今までどおりにします。",
+    req: ["private-a が使っているルートテーブルを確かめ、そこに S3 のゲートウェイ型エンドポイントを関連付ける", "private-a の「S3 への通信の経路」がエンドポイントになる", "0.0.0.0/0 → NAT ゲートウェイの経路は残す（S3 以外の通信のため）", "private-a をプライベートのままにする（インターネットゲートウェイへの経路を入れない）"],
+    steps: ["まず調べる：サブネット private-a の詳細で、ルートテーブルと「S3 への通信の経路」を見る", "VPC → エンドポイントで s3-endpoint の「関連付けたルートテーブル」を見比べる", "エンドポイントを選び「ルートテーブルの管理」で、private-a のルートテーブルにチェックする", "上の「採点する」を押す"],
+    note: "app-vpc（public-a・private-a・NAT ゲートウェイ）、アプリ app-1、バケット app-assets-xyz、S3 のゲートウェイ型エンドポイント s3-endpoint があります。",
     lessons: ["l-sc3", "l-pf5", "l-co4"],
     seed: () => {
       const S = emptyState(); const { v, pr } = baseNet(S, { nat: true });
       const app = sgAdd(S, "sg-0app1111", "app-sg", v.id, [sgRule("HTTPS", "443", { kind: "any" })]);
       addInst(S, { id: "i-0app1a2b3c", name: "app-1", subnet: pr.id, sg: app.id }); addBucket(S, "app-assets-xyz");
+      const pub = S.vpc.rtbs.find((t) => t.name === "public-rt"); const svcName = `com.amazonaws.${TOKYO}.s3`;
+      S.vpc.endpoints.push({ id: "vpce-0s3gw0001", name: "s3-endpoint", svcName, kind: "gateway", vpc: v.id, rtbs: [pub.id], subnets: [], sg: "", r: TOKYO });
+      pub.routes.push({ dest: svcName, target: "vpce-0s3gw0001" });
       return S;
     },
     checks: (S) => {
-      const v = S.vpc.vpcs.find((x) => x.name === "app-vpc"); const priv = S.vpc.rtbs.find((t) => t.name === "private-rt"); const pr = byName(S.vpc.subnets, "private-a");
-      const eps = S.vpc.endpoints.filter((e) => e.vpc === v?.id && e.svcName.endsWith(".s3")); const gw = eps.find((e) => e.kind === "gateway");
-      const eT = (f) => T.form("vpce-create", f, "vpc:endpoints", "vpc:endpoints", "vpc");
-      const eDel = gw && !gw.rtbs.includes(priv?.id) ? [`[data-do="delete"][data-for="${gw.id}"]`, `.aw-row[data-id="${gw.id}"]`, `[data-page="vpc:endpoints"]`, `[data-svc="vpc"]`] : eT("rtbs");
+      const priv = S.vpc.rtbs.find((t) => t.name === "private-rt"); const pr = byName(S.vpc.subnets, "private-a");
+      const gw = S.vpc.endpoints.find((e) => e.kind === "gateway" && e.svcName.endsWith(".s3"));
+      const mT = gw ? T.act("vpce-rtbs", "rtbs", "vpce-rtbs", gw.id, "vpc:endpoints", "vpc") : T.form("vpce-create", "svc", "vpc:endpoints", "vpc:endpoints", "vpc");
       return [
-        C(!!gw, "S3 向けの「ゲートウェイ型」エンドポイントが app-vpc にある", "l-pf5", "ゲートウェイ型エンドポイントがありません。S3 には、ゲートウェイ型（ルートテーブルに経路を足す）とインターフェイス型（ENI を作る）があります。インターフェイス型は、オンプレミスなど VPC の外から S3 に届かせたいときに使い、VPC 内のアプリだけが使うなら、ゲートウェイ型でよく、設定も軽く済みます。", "VPC → エンドポイント →「エンドポイントを作成」。サービスは com.amazonaws.ap-northeast-1.s3 の Gateway、VPC は app-vpc。", eT("svc")),
-        C(!!gw && !!priv && gw.rtbs.includes(priv.id), "エンドポイントが private-rt に関連付いている", "l-sc3", "ゲートウェイ型エンドポイントは、関連付けたルートテーブルにだけ経路が入ります。private-a が使っているのは private-rt なので、ここに付けないと、private-a の S3 への通信は NAT のままです。関連付けは後から変えられないので、削除して作り直します。", "作成画面の「ルートテーブル」で private-rt にチェックします。", eDel),
-        C(!!pr && s3Path(S, pr) === "endpoint", "private-a から S3 への通信が、NAT ではなくエンドポイントを通る", "l-co4", "サブネットの詳細の「S3 への通信の経路」が、まだ NAT 経由です。ルートテーブルに「S3 宛て → エンドポイント」の経路があると、0.0.0.0/0 → NAT より具体的な経路が優先され、S3 への通信だけがエンドポイントを通ります（NAT で処理するデータ量も減ります）。", "サブネット private-a の詳細で「S3 への通信の経路」を確かめます。", [`.aw-row[data-id="${pr?.id}"]`, `[data-page="vpc:subnets"]`, `[data-svc="vpc"]`]),
-        C(!!pr && natOk(S, pr.id), "0.0.0.0/0 → NAT ゲートウェイの経路が残っている", "l-sc3", "エンドポイントが通すのは S3 宛ての通信だけです。OS の更新や外部の API など、ほかの通信はこれまでどおり NAT を通るので、この経路は消さずに残します。", "private-rt の 0.0.0.0/0 は、そのまま NAT ゲートウェイにします。", T.act("rtb-routes", "routes", "rtb-routes", priv?.id, "vpc:rtbs", "vpc")),
-        C(!!pr && !isPublicSubnet(S, pr), "private-a がプライベートのまま", "l-sc3", "「S3 に届かないから」とインターネットゲートウェイに向けると、プライベートではなくなります。S3 へはエンドポイントで届くので、公開する必要はありません。", "private-a の経路に、インターネットゲートウェイを入れません。", T.act("rtb-routes", "routes", "rtb-routes", priv?.id, "vpc:rtbs", "vpc")),
+        C(!!gw && !!priv && gw.rtbs.includes(priv.id), "S3 のゲートウェイ型エンドポイントが private-rt に関連付いている", "l-sc3", "s3-endpoint が関連付いているのは public-rt だけです。private-a が使っているのは private-rt なので、private-a の S3 宛ての通信には、エンドポイントの経路がありません。", "エンドポイント s3-endpoint を選び「ルートテーブルの管理」で private-rt にチェックします（作り直さなくても、あとから変えられます）。", mT),
+        C(!!pr && s3Path(S, pr) === "endpoint", "private-a から S3 への通信が、NAT ではなくエンドポイントを通る", "l-co4", "private-a の「S3 への通信の経路」が、まだ NAT 経由です。ルートテーブルに「S3 のプレフィックスリスト → vpce-…」の経路があると、0.0.0.0/0 → NAT より具体的なので、S3 宛てだけがエンドポイントを通ります。", "サブネット private-a の詳細で「S3 への通信の経路」を確かめます。", [`.aw-row[data-id="${pr?.id}"]`, `[data-page="vpc:subnets"]`, `[data-svc="vpc"]`]),
+        C(!!pr && natOk(S, pr.id), "0.0.0.0/0 → NAT ゲートウェイの経路が残っている", "l-sc3", "エンドポイントが通すのは S3 宛ての通信だけです。OS の更新や外部の API など、ほかの通信はこれまでどおり NAT を通るので、この経路は消しません。", "private-rt の 0.0.0.0/0 は、NAT ゲートウェイのままにします。", T.act("rtb-routes", "routes", "rtb-routes", priv?.id, "vpc:rtbs", "vpc")),
+        C(!!pr && !isPublicSubnet(S, pr), "private-a がプライベートのまま", "l-sc3", "「S3 に届かないから」と、private-a をインターネットゲートウェイに向けると、プライベートではなくなります。S3 へはエンドポイントで届きます。", "private-a の経路に、インターネットゲートウェイを入れません。", T.act("rtb-routes", "routes", "rtb-routes", priv?.id, "vpc:rtbs", "vpc")),
       ];
     },
   },
@@ -1493,8 +1535,140 @@ export const TASKS = [
       ];
     },
   },
+  /* 43 --------------------------------------------------------------- */
+  {
+    id: "a43", cat: "ネットワーク", level: "試験", type: "fix",
+    practice: "セキュリティグループは「ステートフル」で、許可した通信の戻りは自動で通ります。ネットワーク ACL は「ステートレス」で、戻りの通信にも、アウトバウンドの許可が別に要ります。戻りの宛先ポートは、利用者側が一時的に選ぶエフェメラルポート（1024〜65535 の範囲）です。",
+    points: ["ネットワーク ACL はサブネット単位・ステートレス。行きと戻りを両方許可する", "戻りの通信の宛先は、利用者のエフェメラルポート（AWS の推奨は 1024-65535 を許可）", "ルールは番号の小さい順に評価し、最初に当てはまったもので決まる。最後は暗黙の拒否（*）", "セキュリティグループはインスタンス単位・ステートフル。許可ルールだけで、拒否は書けない", "デフォルトの ACL はすべて許可。新しく作った ACL は、ルールを足すまですべて拒否"],
+    svc: ["vpc", "ec2"], app: "VPC", title: "ネットワーク ACL で戻りの通信が落ちる",
+    symptom: "社内のセキュリティ担当が、public-a に専用のネットワーク ACL「public-nacl」を付けました。それ以来、Web サーバー web-1 の HTTPS が、ブラウザではタイムアウトになります。web-1 のセキュリティグループは 443 を許可したままです。",
+    goal: "インターネットの利用者が、web-1 に HTTPS でつながるように、ネットワーク ACL を直します。必要のない通信は開けません。",
+    req: ["インターネットから public-a への HTTPS（443）のインバウンドを許可する", "戻りの通信（利用者のエフェメラルポート 1024-65535 宛て）のアウトバウンドを許可する", "SSH（22）など、ほかのインバウンドはインターネットから許可しない（「すべてのトラフィック」を開けない）", "public-nacl は public-a に付けたまま直す（デフォルトの ACL に戻して逃げない）"],
+    steps: ["まず調べる：サブネット public-a の詳細で、効いているネットワーク ACL を見る", "VPC → ネットワーク ACL → public-nacl のインバウンド・アウトバウンドのルールを見比べる", "「アウトバウンドルールを編集」で、カスタム TCP 1024-65535、送信先 0.0.0.0/0、許可 のルールを足す", "上の「採点する」を押す"],
+    note: "app-vpc の public-a に web-1（パブリック IP 203.0.113.80）がいます。web-1 のセキュリティグループ web-sg は HTTPS（443）を 0.0.0.0/0 から許可しています。",
+    lessons: ["l-sc3"],
+    seed: () => {
+      const S = emptyState(); const { v, pa } = baseNet(S);
+      const web = sgAdd(S, "sg-0web1234", "web-sg", v.id, [sgRule("HTTPS", "443", { kind: "any" })]);
+      addInst(S, { id: "i-0web1a2b3c", name: "web-1", subnet: pa.id, sg: web.id, pub: "203.0.113.80" });
+      S.vpc.nacls.push({ id: "acl-0pub00001", name: "public-nacl", vpc: v.id, def: false, inb: [aclRule(100, "HTTPS", "443", "0.0.0.0/0", "allow")], outb: [aclRule(100, "HTTPS", "443", "0.0.0.0/0", "allow")], assoc: [pa.id], r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const pa = byName(S.vpc.subnets, "public-a"); const acl = naclOf(S, pa); const rt = httpsRoundTrip(S, pa); const custom = !!acl && acl.name === "public-nacl";
+      const web = S.vpc.sgs.find((g) => g.name === "web-sg");
+      const aT = (f) => acl ? T.act(f, "rules", f, acl.id, "vpc:nacls", "vpc") : [`[data-page="vpc:nacls"]`, `[data-svc="vpc"]`];
+      return [
+        C(custom, "public-a には public-nacl が付いたまま", "l-sc3", "public-a の関連付けを、デフォルトの ACL（すべて許可）に戻すと、セキュリティ担当が入れた制限がなくなります。ACL のルールを直します。", "ネットワーク ACL → public-nacl →「サブネットの関連付けを編集」で public-a にチェックが入っていることを確かめます。", acl ? T.act("nacl-assoc", "assoc", "nacl-assoc", "acl-0pub00001", "vpc:nacls", "vpc") : []),
+        C(custom && rt.inOk, "インターネットから 443 のインバウンドが許可されている", "l-sc3", "行きの通信（利用者 → web-1 の 443）が、ACL で止まっています。", "インバウンドルールに HTTPS（443）・ソース 0.0.0.0/0・許可 があることを確かめます。", aT("nacl-inb")),
+        C(custom && rt.outOk, "戻りの通信（エフェメラルポート 1024-65535 宛て）のアウトバウンドが許可されている", "l-sc3", "アウトバウンドが 443 だけです。web-1 からの応答は、利用者側のエフェメラルポート（例：51234）宛てに出ていくので、ACL で止まります。セキュリティグループはステートフルなので戻りは自動で通りますが、ネットワーク ACL はステートレスなので、戻りにも許可が要ります。", "「アウトバウンドルールを編集」で、カスタム TCP・ポート範囲 1024-65535・送信先 0.0.0.0/0・許可 のルールを足します（ルール番号は 100 と重ならない番号、例：110）。", aT("nacl-outb")),
+        C(custom && !naclAllows(acl, "in", 22, "203.0.113.10") && !naclAllows(acl, "in", 3389, "203.0.113.10"), "SSH（22）などは、インターネットから許可していない", "l-sc3", "インバウンドに「すべてのトラフィック」や広すぎるポート範囲を許可すると、SSH なども開いてしまいます。開けるのは、必要な 443 だけです。", "インバウンドルールから、すべてのトラフィック・広いポート範囲の許可を消します。", aT("nacl-inb")),
+        C(!!web && !web.inb.some((r) => r.port === "22" || r.port === "すべて"), "セキュリティグループ web-sg は 443 だけのまま", "l-sc3", "原因は ACL なので、セキュリティグループを広げる必要はありません。", "web-sg のインバウンドは HTTPS（443）だけにします。", web ? T.act("sg-inbound", "inb", "sg-inbound", web.id, "vpc:sgs", "vpc") : []),
+      ];
+    },
+  },
+  /* 44 --------------------------------------------------------------- */
+  {
+    id: "a44", cat: "セキュリティ", level: "試験", type: "build",
+    practice: "特定の IP アドレスからの不正なアクセスを、サブネットの入口で止めたいときは、ネットワーク ACL の「拒否」ルールを使います。セキュリティグループには拒否のルールがありません。ACL は番号の小さいルールから評価されるので、拒否は許可より小さい番号にします。",
+    points: ["拒否が書けるのはネットワーク ACL（セキュリティグループは許可だけ）", "ルールは番号の小さい順。拒否を 200、許可を 100 にすると、許可が先に当たって拒否が効かない", "止める範囲は必要最小限（/32 で1つの IP）。広く止めると正しい利用者まで止まる", "アプリの層（URL・ヘッダー・回数）で止めたいなら AWS WAF。IP だけならどちらでもよいが、WAF は ALB・CloudFront などに付ける"],
+    svc: ["vpc"], app: "VPC", title: "ネットワーク ACL で特定の IP を拒否する",
+    symptom: "web-1 のアクセスログに、198.51.100.66 から大量のログイン試行が残っています。この IP からの通信を、サブネットの入口で止めたいと頼まれました。",
+    goal: "public-a に付いている public-nacl に拒否のルールを足し、198.51.100.66 からの通信だけを止めます。",
+    req: ["198.51.100.66 からのインバウンドを、すべて拒否する（443 も 80 も届かない）", "ほかの利用者（例：203.0.113.10）からの 443 は、今までどおり届く", "止めるのは 198.51.100.66 の1つだけ（隣の 198.51.100.67 などは止めない）", "web-sg（セキュリティグループ）は変えない"],
+    steps: ["VPC → ネットワーク ACL → public-nacl を選ぶ", "「インバウンドルールを編集」→「ルールを追加」", "ルール番号を今の許可（100）より小さく（例：90）、すべてのトラフィック、ソース 198.51.100.66/32、拒否", "上の「採点する」を押す"],
+    note: "public-nacl は、インバウンドで 443・80 を、アウトバウンドでエフェメラルポート（1024-65535）を許可しています。",
+    lessons: ["l-sc3", "l-sc4"],
+    seed: () => {
+      const S = emptyState(); const { v, pa } = baseNet(S);
+      const web = sgAdd(S, "sg-0web1234", "web-sg", v.id, [sgRule("HTTPS", "443", { kind: "any" }), sgRule("HTTP", "80", { kind: "any" })]);
+      addInst(S, { id: "i-0web1a2b3c", name: "web-1", subnet: pa.id, sg: web.id, pub: "203.0.113.80" });
+      S.vpc.nacls.push({ id: "acl-0pub00001", name: "public-nacl", vpc: v.id, def: false, inb: [aclRule(100, "HTTPS", "443", "0.0.0.0/0", "allow"), aclRule(110, "HTTP", "80", "0.0.0.0/0", "allow")], outb: [aclRule(100, "カスタム TCP", "1024-65535", "0.0.0.0/0", "allow")], assoc: [pa.id], r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const pa = byName(S.vpc.subnets, "public-a"); const acl = naclOf(S, pa); const ok = !!acl && acl.name === "public-nacl"; const bad = "198.51.100.66";
+      const web = S.vpc.sgs.find((g) => g.name === "web-sg"); const d443 = acl ? naclDecide(acl, "in", 443, bad) : null;
+      const aT = acl ? T.act("nacl-inb", "rules", "nacl-inb", acl.id, "vpc:nacls", "vpc") : [];
+      const late = ok && d443?.ok && acl.inb.some((r) => r.act === "deny" && cidrContains(r.cidr, `${bad}/32`));
+      return [
+        C(ok && !naclAllows(acl, "in", 443, bad) && !naclAllows(acl, "in", 80, bad), "198.51.100.66 からの 443・80 が拒否される", "l-sc3", late ? "拒否のルールはありますが、番号が許可（100・110）より大きいので、先に許可のルールに当たって通ってしまいます。ACL は番号の小さい順に評価し、最初に当てはまったルールで決まります。" : "198.51.100.66 を拒否するルールがありません。セキュリティグループには拒否が書けないので、ネットワーク ACL で止めます。", "インバウンドルールに、番号 90・すべてのトラフィック・ソース 198.51.100.66/32・拒否 を足します。", aT),
+        C(ok && naclAllows(acl, "in", 443, "203.0.113.10"), "ほかの利用者からの 443 は届く", "l-sc3", "正しい利用者まで止まっています。拒否の範囲が広すぎるか、許可のルールを消してしまっています。", "443 の許可（番号 100）は残し、拒否はその IP だけにします。", aT),
+        C(ok && naclAllows(acl, "in", 443, "198.51.100.67"), "止めたのは 198.51.100.66 の1つだけ", "l-sc3", "拒否の範囲が広すぎます（例：198.51.100.0/24）。同じ範囲のほかの利用者も止まってしまいます。", "ソースは 198.51.100.66/32（1つの IP）にします。", aT),
+        C(ok && EPHEMERAL.every((p) => naclAllows(acl, "out", p, "203.0.113.10")), "戻りの通信（アウトバウンド 1024-65535）は許可のまま", "l-sc3", "アウトバウンドの許可を消すと、すべての利用者への応答が止まります。", "アウトバウンドルールは、そのままにします。", acl ? T.act("nacl-outb", "rules", "nacl-outb", acl.id, "vpc:nacls", "vpc") : []),
+        C(!!web && web.inb.length === 2, "web-sg（セキュリティグループ）は変えていない", "l-sc3", "セキュリティグループには拒否のルールがないので、IP を止める目的には使えません。", "web-sg は 443・80 の許可のままにします。", web ? T.act("sg-inbound", "inb", "sg-inbound", web.id, "vpc:sgs", "vpc") : []),
+      ];
+    },
+  },
+  /* 45 --------------------------------------------------------------- */
+  {
+    id: "a45", cat: "セキュリティ", level: "実務", type: "fix",
+    practice: "サーバーへのログインに、踏み台サーバーと SSH（22 番）を使うと、22 番をインターネットに開け、鍵を配って管理する必要があります。Systems Manager の Session Manager なら、受信のポートを開けず、IAM で誰が入れるかを決め、操作の記録も残せます。",
+    points: ["Session Manager：インバウンドのポートを開けなくてよい（SSH の 22 番を閉じられる）。踏み台も鍵も要らない", "インスタンスに必要なもの：SSM エージェント（Amazon Linux 2023 は入っている）と、AmazonSSMManagedInstanceCore を含む IAM ロール", "エージェントは外向きの HTTPS（443）で Systems Manager に接続する。NAT ゲートウェイか、VPC のインターフェイス型エンドポイント（ssm・ssmmessages・ec2messages）が要る", "誰が接続できるかは IAM ポリシーで決め、セッションの記録は S3 や CloudWatch Logs に残せる"],
+    svc: ["ec2", "iam", "vpc"], app: "EC2", title: "踏み台の SSH をやめて Session Manager にする",
+    symptom: "監査で「踏み台サーバー bastion-1 の SSH（22 番）が、インターネット全体に開いている」と指摘されました。運用担当は、bastion-1 経由で app-1 に SSH で入っています。",
+    goal: "app-1 には Session Manager で入れるようにし、踏み台と SSH の入口をなくします。",
+    req: ["EC2 が使うロールを作り、AmazonSSMManagedInstanceCore を付ける（広すぎる権限は付けない）", "そのロールを app-1 に付ける", "app-sg から SSH（22）のルールを消す", "bastion-1 を終了する", "app-1 はプライベートサブネットのまま、NAT ゲートウェイ経由の外向きの通信は残す（エージェントが Systems Manager に接続するため）"],
+    steps: ["IAM → ロール →「ロールを作成」：AWS のサービス・EC2、ポリシーは AmazonSSMManagedInstanceCore", "EC2 → インスタンス → app-1 →「IAM ロールを変更」で、作ったロールを選ぶ", "VPC → セキュリティグループ → app-sg の SSH（22）を消す", "bastion-1 を終了する", "上の「採点する」を押す"],
+    note: "app-vpc の public-a に bastion-1（bastion-sg：SSH 22 を 0.0.0.0/0 から許可）、private-a に app-1（app-sg：SSH 22 を bastion-sg から、HTTPS 443 を VPC 内から許可）がいます。private-a は NAT ゲートウェイでインターネットに出られます。",
+    lessons: ["l-sc3", "l-sc1", "l-rs7"],
+    seed: () => {
+      const S = emptyState(); const { v, pa, pr } = baseNet(S, { nat: true });
+      const bas = sgAdd(S, "sg-0bas00001", "bastion-sg", v.id, [sgRule("SSH", "22", { kind: "any" })]);
+      const app = sgAdd(S, "sg-0app1111", "app-sg", v.id, [sgRule("SSH", "22", { kind: "sg", v: bas.id }), sgRule("HTTPS", "443", { kind: "cidr", v: "10.0.0.0/16" })]);
+      addInst(S, { id: "i-0bas1a2b3c", name: "bastion-1", subnet: pa.id, sg: bas.id, pub: "203.0.113.21" });
+      addInst(S, { id: "i-0app1a2b3c", name: "app-1", subnet: pr.id, sg: app.id });
+      return S;
+    },
+    checks: (S) => {
+      const app1 = S.ec2.instances.find((i) => i.name === "app-1"); const role = S.iam.roles.find((r) => r.name === app1?.profile); const pr = byName(S.vpc.subnets, "private-a");
+      const sg = S.vpc.sgs.find((g) => g.name === "app-sg"); const bas = S.ec2.instances.find((i) => i.name === "bastion-1");
+      const ssmRole = S.iam.roles.find((r) => r.trust.svc === "EC2" && r.policies.includes(SSM_POL));
+      return [
+        C(!!ssmRole, "EC2 用のロールに AmazonSSMManagedInstanceCore が付いている", "l-sc1", "Session Manager で接続するには、インスタンスの SSM エージェントが Systems Manager と話すための権限（AmazonSSMManagedInstanceCore）が要ります。", "IAM →「ロールを作成」→ AWS のサービス・EC2 → ポリシーで AmazonSSMManagedInstanceCore にチェック。", T.form("iam-role", "trust", "iam-role", "iam:roles", "iam")),
+        C(!!role && role.trust.svc === "EC2" && role.policies.includes(SSM_POL), "app-1 にそのロールが付いている", "l-sc1", "ロールを作っただけでは、インスタンスは使えません。app-1 に付けて初めて、エージェントが権限を使えます。", "EC2 → インスタンス → app-1 →「IAM ロールを変更」で、作ったロールを選びます。", app1 ? T.act("ec2-role", "profile", "ec2-role", app1.id, "ec2:instances", "ec2") : []),
+        C(!!role && !role.policies.some((p) => BROAD_POL.includes(p)), "ロールに広すぎる権限が付いていない", "l-sc1", "AdministratorAccess などを付けると、app-1 の中から AWS のほとんどの操作ができてしまいます。必要なのは AmazonSSMManagedInstanceCore だけです。", "ロールの「許可を管理」で、広すぎるポリシーを外します。", role ? T.act("iam-attach", "pol", "iam-attach", role.name, "iam:roles", "iam") : []),
+        C(!!sg && !sg.inb.some((r) => r.port === "22" || r.port === "すべて"), "app-sg から SSH（22）がなくなった", "l-sc3", "Session Manager は、受信のポートを使いません。22 番を残すと、使わない入口が残ったままになります。", "app-sg の「インバウンドルールを編集」で SSH の行を消します。", sg ? T.act("sg-inbound", "inb", "sg-inbound", sg.id, "vpc:sgs", "vpc") : []),
+        C(!bas, "bastion-1 を終了した", "l-sc3", "踏み台が残っていると、22 番がインターネットに開いたままです。Session Manager に切り替えたら、踏み台は不要です。", "EC2 → インスタンス → bastion-1 →「インスタンスを終了」。", [`[data-do="delete"][data-for="i-0bas1a2b3c"]`, `.aw-row[data-id="i-0bas1a2b3c"]`, `[data-page="ec2:instances"]`, `[data-svc="ec2"]`]),
+        C(!!pr && !isPublicSubnet(S, pr) && natOk(S, pr.id), "app-1 はプライベートのまま、NAT 経由で外に出られる", "l-sc3", "SSM エージェントは、外向きの HTTPS で Systems Manager に接続します。NAT の経路を消すと（インターフェイス型エンドポイントもなければ）接続できません。逆に、インターネットゲートウェイに向けてパブリックにする必要もありません。", "private-rt の 0.0.0.0/0 → NAT ゲートウェイは残します。", T.act("rtb-routes", "routes", "rtb-routes", S.vpc.rtbs.find((t) => t.name === "private-rt")?.id, "vpc:rtbs", "vpc")),
+      ];
+    },
+  },
+  /* 46 --------------------------------------------------------------- */
+  {
+    id: "a46", cat: "セキュリティ", level: "試験", type: "fix",
+    practice: "SSE-KMS で暗号化された S3 のファイルを読むには、S3 の読み取り権限（s3:GetObject）に加えて、その KMS キーで復号する権限（kms:Decrypt）が要ります。KMS では、キーポリシーで許可されていないと、IAM だけでは使えません。",
+    points: ["SSE-KMS のオブジェクトを読む：s3:GetObject と、キーの kms:Decrypt の両方が要る", "KMS のキーは、キーポリシーが入口。既定のキーポリシーの「キーユーザー」に入れると、暗号化・復号などが許可される", "バケットのデフォルト暗号化を SSE-S3 に変えても、すでに保存されたファイルは元のキーで暗号化されたまま（読めるようにはならない）", "エラーメッセージの「kms:Decrypt」を見て、S3 ではなく KMS の権限不足だと切り分ける"],
+    svc: ["kms", "s3", "ec2", "iam"], app: "KMS", title: "暗号化された S3 のファイルを EC2 から読めない",
+    symptom: "app-1 のアプリが、バケット app-reports-xyz の report.csv を読もうとすると AccessDenied になります。app-1 のロール app-role には AmazonS3ReadOnlyAccess が付いていて、ほかの暗号化していないバケットは読めます。",
+    goal: "app-1 が report.csv を読めるようにします。暗号化は弱めず、権限は必要な分だけ足します。",
+    req: ["app-1 のアプリのログ（インスタンスの詳細）で、どの権限が足りないかを確かめる", "キー app-data-key のキーユーザーに app-role を足す", "バケットの暗号化は SSE-KMS（app-data-key）のまま（SSE-S3 に戻して逃げない）", "app-role に広すぎる権限（AdministratorAccess・AmazonS3FullAccess など）を付けない", "キーの管理者は key-admin-role のまま"],
+    steps: ["EC2 → インスタンス → app-1 の詳細で「アプリのログ」を読む", "KMS → カスタマー管理型のキー → app-data-key を選び「キーユーザーを編集」", "app-role にチェックして保存し、app-1 のログが 200 OK になったことを確かめる", "上の「採点する」を押す"],
+    note: "バケット app-reports-xyz は SSE-KMS（カスタマー管理型のキー app-data-key）で暗号化されています。app-data-key のキー管理者は key-admin-role、キーユーザーはまだいません。",
+    lessons: ["l-sc5", "l-sc1"],
+    seed: () => {
+      const S = emptyState(); const { v, pr } = baseNet(S, { nat: true });
+      addRole(S, "app-role", { kind: "service", svc: "EC2" }, ["AmazonS3ReadOnlyAccess"], "app-1 のアプリ用");
+      addRole(S, "key-admin-role", { kind: "account", label: "このアカウント（セキュリティ担当）" }, [], "KMS キーの管理担当");
+      S.kms.keys.push({ id: "1a2b3c4d-5e6f-4a1b-9c8d-0123456789ab", alias: "app-data-key", type: "symmetric", usage: "encrypt-decrypt", desc: "レポートの暗号化", admins: ["key-admin-role"], users: [], rot: true, r: TOKYO });
+      const b = addBucket(S, "app-reports-xyz", { enc: "SSE-KMS" }); b.kms = "1a2b3c4d-5e6f-4a1b-9c8d-0123456789ab"; b.objKey = b.kms;
+      const app = sgAdd(S, "sg-0app1111", "app-sg", v.id, []);
+      const i = addInst(S, { id: "i-0app1a2b3c", name: "app-1", subnet: pr.id, sg: app.id, profile: "app-role" }); i.reads = "app-reports-xyz"; i.obj = "report.csv";
+      return S;
+    },
+    checks: (S) => {
+      const k = S.kms.keys.find((x) => x.alias === "app-data-key"); const b = S.s3.buckets.find((x) => x.name === "app-reports-xyz"); const role = S.iam.roles.find((r) => r.name === "app-role"); const i = S.ec2.instances.find((x) => x.name === "app-1");
+      const kT = k ? T.act("kms-users", "users", "kms-users", k.id, "kms:keys", "kms") : [`[data-page="kms:keys"]`, `[data-svc="kms"]`];
+      return [
+        C(!!k && k.users.includes("app-role"), "app-data-key のキーユーザーに app-role が入っている", "l-sc5", "ログの「kms:Decrypt」は、S3 ではなく KMS の権限が足りないという意味です。キーポリシーでキーの使用が許可されていないと、ファイルを復号できません。", "KMS → app-data-key →「キーユーザーを編集」で app-role にチェックします。", kT),
+        C(!!i && /200 OK/.test(kmsReadLog(S, i)), "app-1 から report.csv が読める", "l-sc5", "まだ app-1 のログが AccessDenied です。どの権限が足りないか（s3:GetObject か kms:Decrypt か）を、ログの文面で確かめます。", "EC2 → インスタンス → app-1 の「アプリのログ」を見直します。", i ? [`.aw-row[data-id="${i.id}"]`, `[data-page="ec2:instances"]`, `[data-svc="ec2"]`] : []),
+        C(!!k && !!b && b.enc === "SSE-KMS" && b.kms === k.id, "バケットは SSE-KMS（app-data-key）のまま", "l-sc5", "デフォルトの暗号化を SSE-S3 に変えても、すでに保存された report.csv は app-data-key で暗号化されたままなので、読めるようにはなりません。暗号化を弱める理由にもなりません。", "S3 → app-reports-xyz →「デフォルトの暗号化を編集」で、SSE-KMS・app-data-key に戻します。", b ? [`[data-form="s3-enc"] [data-f="kms"]`, `[data-do="s3-enc"][data-for="${b.name}"]`, `.aw-row[data-id="${b.name}"]`, `[data-page="s3:buckets"]`, `[data-svc="s3"]`] : []),
+        C(!!role && !role.policies.some((p) => BROAD_POL.includes(p)), "app-role に広すぎる権限が付いていない", "l-sc1", "AmazonS3FullAccess や AdministratorAccess を付けても、キーポリシーで許可されていなければ KMS のキーは使えません。権限だけが広がります。", "app-role の「許可を管理」で、広すぎるポリシーを外します。", role ? T.act("iam-attach", "pol", "iam-attach", role.name, "iam:roles", "iam") : []),
+        C(!!k && k.admins.length === 1 && k.admins[0] === "key-admin-role" && !k.users.includes("key-admin-role"), "キーの管理者は key-admin-role のまま（データは読めない）", "l-sc5", "管理者と利用者を分けておくと、鍵を管理する人がデータまで読める、という権限の集中を防げます。", "キーユーザーには app-role だけを入れます。", kT),
+      ];
+    },
+  },
 ];
-
 /* ---------- 一覧の絞り込み・レッスン名 ---------- */
 export const CATS = ["IAM", "セキュリティ", "ネットワーク", "コンピューティング", "ストレージ", "データベース", "アプリ連携", "配信", "可用性・DR", "監視", "コスト", "トラブル対応"];
 export const LEVELS = ["入門", "実務", "試験"];

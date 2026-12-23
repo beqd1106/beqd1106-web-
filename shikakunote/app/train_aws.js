@@ -1,8 +1,8 @@
 // 操作トレーニング（AWS・SAA）— マネジメントコンソールの「配置・流れ・用語・設定項目の名前」に合わせた練習用シミュレーター。
 // AWSのロゴ・サービスアイコン画像は使わない。実在のAWSには接続せず、すべてブラウザ内の擬似状態で動く。
 // サービスの画面（一覧・詳細・作成ウィザード）は部品として共通化してあり、お題は train_aws_tasks.js に足すだけで増やせる。
-import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn } from "./train_aws_tasks.js?v=4";
-import { FILL } from "./train_aws_fill.js?v=1";
+import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn, naclOf, naclDecide, aclRule, kmsReadLog } from "./train_aws_tasks.js?v=5";
+import { FILL } from "./train_aws_fill.js?v=2";
 import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml, oopsHtml } from "./train_nav.js?v=6";
 import { createHistory, isMac, bindKeys } from "./train_keys.js?v=3";
 // 意図しない操作の「戻る」案内（本物のコンソールに「元に戻す」はない。練習では戻せるようにする）
@@ -23,7 +23,7 @@ const IC = {
    ===================================================================== */
 const SVCS = {
   iam: { name: "IAM", desc: "アクセス管理（ユーザー・ロール・ポリシー）", global: true, nav: [["アクセス管理", [["roles", "ロール"], ["policies", "ポリシー"], ["cpols", "カスタマー管理ポリシー"], ["-", "ユーザーグループ"], ["-", "ユーザー"]]]] },
-  vpc: { name: "VPC", desc: "仮想ネットワーク", nav: [["仮想プライベートクラウド", [["vpcs", "お使いの VPC"], ["subnets", "サブネット"], ["rtbs", "ルートテーブル"], ["igws", "インターネットゲートウェイ"], ["eips", "Elastic IP"], ["nats", "NAT ゲートウェイ"], ["endpoints", "エンドポイント"], ["peerings", "ピアリング接続"]]], ["セキュリティ", [["-", "ネットワーク ACL"], ["sgs", "セキュリティグループ"]]]] },
+  vpc: { name: "VPC", desc: "仮想ネットワーク", nav: [["仮想プライベートクラウド", [["vpcs", "お使いの VPC"], ["subnets", "サブネット"], ["rtbs", "ルートテーブル"], ["igws", "インターネットゲートウェイ"], ["eips", "Elastic IP"], ["nats", "NAT ゲートウェイ"], ["endpoints", "エンドポイント"], ["peerings", "ピアリング接続"]]], ["セキュリティ", [["nacls", "ネットワーク ACL"], ["sgs", "セキュリティグループ"]]]] },
   ec2: { name: "EC2", desc: "仮想サーバー・ロードバランサー・Auto Scaling", nav: [["インスタンス", [["instances", "インスタンス"], ["lts", "起動テンプレート"]]], ["ロードバランシング", [["lbs", "ロードバランサー"], ["tgs", "ターゲットグループ"]]], ["Auto Scaling", [["asgs", "Auto Scaling グループ"]]], ["Elastic Block Store", [["vols", "ボリューム"], ["snaps", "スナップショット"]]]] },
   s3: { name: "S3", desc: "オブジェクトストレージ", global: true, nav: [["", [["buckets", "汎用バケット"], ["-", "アクセスポイント"]]]] },
   rds: { name: "RDS", desc: "マネージドなリレーショナルデータベース", nav: [["", [["dbs", "データベース"], ["groups", "サブネットグループ"], ["-", "スナップショット"]]]] },
@@ -45,7 +45,7 @@ const SVCS = {
   ecache: { name: "ElastiCache", desc: "インメモリキャッシュ（Valkey・Redis OSS・Memcached）", nav: [["", [["clusters", "キャッシュ"], ["-", "サブネットグループ"]]]] },
   trail: { name: "CloudTrail", desc: "API 操作の記録（監査ログ）", nav: [["", [["trails", "証跡"], ["-", "イベント履歴"]]]] },
 };
-const KEYWORDS = { iam: "iam ロール ポリシー 権限", vpc: "vpc サブネット ネットワーク nat ゲートウェイ セキュリティグループ ルート", ec2: "ec2 インスタンス サーバー ロードバランサー alb elb auto scaling 起動テンプレート", s3: "s3 バケット ストレージ", rds: "rds データベース db mysql", cw: "cloudwatch アラーム 監視 メトリクス", sns: "sns 通知 トピック メール", budgets: "budgets 予算 請求 billing コスト", lambda: "lambda 関数 サーバーレス", apigw: "api gateway api エーピーアイ", ddb: "dynamodb テーブル nosql", sqs: "sqs キュー メッセージ デッドレター", kms: "kms 暗号 キー", backup: "backup バックアップ ボールト", efs: "efs ファイル 共有 nfs", r53: "route53 route 53 dns ドメイン ヘルスチェック", cf: "cloudfront cdn 配信 oac", orgs: "organizations scp アカウント 組織", secrets: "secrets manager シークレット パスワード ローテーション 認証情報", waf: "waf shield web acl ファイアウォール sql インジェクション レート", ecache: "elasticache キャッシュ valkey redis memcached", trail: "cloudtrail 証跡 監査 ログ" };
+const KEYWORDS = { iam: "iam ロール ポリシー 権限", vpc: "vpc サブネット ネットワーク nat ゲートウェイ セキュリティグループ ルート acl nacl ネットワークacl エンドポイント", ec2: "ec2 インスタンス サーバー ロードバランサー alb elb auto scaling 起動テンプレート", s3: "s3 バケット ストレージ", rds: "rds データベース db mysql", cw: "cloudwatch アラーム 監視 メトリクス", sns: "sns 通知 トピック メール", budgets: "budgets 予算 請求 billing コスト", lambda: "lambda 関数 サーバーレス", apigw: "api gateway api エーピーアイ", ddb: "dynamodb テーブル nosql", sqs: "sqs キュー メッセージ デッドレター", kms: "kms 暗号 キー", backup: "backup バックアップ ボールト", efs: "efs ファイル 共有 nfs", r53: "route53 route 53 dns ドメイン ヘルスチェック", cf: "cloudfront cdn 配信 oac", orgs: "organizations scp アカウント 組織", secrets: "secrets manager シークレット パスワード ローテーション 認証情報", waf: "waf shield web acl ファイアウォール sql インジェクション レート", ecache: "elasticache キャッシュ valkey redis memcached", trail: "cloudtrail 証跡 監査 ログ" };
 
 const POLICIES = [
   ["AdministratorAccess", "AWS 管理 - ジョブ機能", "すべてのサービスのすべての操作を許可"],
@@ -1099,6 +1099,72 @@ Object.assign(FORMS, {
 /* ---------- フォームの開閉・入力・検証 ---------- */
 const allFields = (form) => form.steps.flatMap((s) => s.fields);
 const shown = (f, v) => !f.show || f.show(v);
+/* ---------- 第3弾（お題43〜）で足した画面とフォーム ---------- */
+const NACL_TYPES = [["HTTPS", "443"], ["HTTP", "80"], ["SSH", "22"], ["RDP", "3389"], ["MYSQL/Aurora", "3306"], ["カスタム TCP", ""], ["すべての TCP", "0-65535"], ["すべてのトラフィック", "すべて"]];
+const aclAct = (a) => (a === "allow" ? badge("許可") : badge("拒否", "ng"));
+const aclRows = (rules) => [...rules].sort((a, b) => Number(a.n) - Number(b.n)).map((x) => [esc(x.n), esc(x.type), esc(x.port), esc(x.cidr), aclAct(x.act)]).concat([["*", "すべてのトラフィック", "すべて", "0.0.0.0/0", aclAct("deny")]]);
+const aclAssoc = (a) => (a.def ? S.vpc.subnets.filter((s) => s.vpc === a.vpc && !S.vpc.nacls.some((x) => !x.def && x.assoc.includes(s.id))) : a.assoc.map(subOf).filter(Boolean));
+Object.assign(PAGES, {
+  "vpc:nacls": { t: "ネットワーク ACL", rows: () => reg(S.vpc.nacls || []), id: (r) => r.id,
+    cols: [["Name", (r) => `<b>${esc(r.name || "-")}</b>`], ["ネットワーク ACL ID", (r) => esc(r.id)], ["関連付け先", (r) => esc(aclAssoc(r).map((x) => x.name || x.id).join(", ") || "-")], ["デフォルト", (r) => (r.def ? "はい" : "いいえ")], ["VPC ID", (r) => esc(nm(vpcOf(r.vpc)))]],
+    create: ["ネットワーク ACL を作成", "nacl-create"],
+    detail: (r) => kv([["ネットワーク ACL ID", esc(r.id)], ["VPC", esc(nm(vpcOf(r.vpc)))], ["デフォルト", r.def ? "はい（明示的に関連付けていないサブネットに効きます）" : "いいえ"]]) +
+      `<h4 class="aw-h4">インバウンドルール（番号の小さい順に評価・最初に一致したルールで決まる）</h4>` + mini(["ルール番号", "タイプ", "ポート範囲", "ソース", "許可/拒否"], aclRows(r.inb)) +
+      `<h4 class="aw-h4">アウトバウンドルール</h4>` + mini(["ルール番号", "タイプ", "ポート範囲", "送信先", "許可/拒否"], aclRows(r.outb)) +
+      `<h4 class="aw-h4">サブネットの関連付け</h4>` + mini(["サブネット", "IPv4 CIDR"], aclAssoc(r).map((x) => [esc(nm(x)), esc(x.cidr)]), "関連付けたサブネットはありません"),
+    dos: () => [{ k: "nacl-inb", l: "インバウンドルールを編集", form: "nacl-inb", pri: true }, { k: "nacl-outb", l: "アウトバウンドルールを編集", form: "nacl-outb" }, { k: "nacl-assoc", l: "サブネットの関連付けを編集", form: "nacl-assoc" }, { k: "delete", l: "ネットワーク ACL を削除", del: true }],
+    del: (r) => { if (r.def) return "デフォルトのネットワーク ACL は削除できません。"; if (r.assoc.length) return "サブネットが関連付けられているため削除できません。先に関連付けを外します（外したサブネットには、デフォルトのネットワーク ACL が効きます）。"; S.vpc.nacls = S.vpc.nacls.filter((x) => x !== r); } },
+});
+const aclGrid = (dir) => ({ k: "rules", l: dir === "in" ? "インバウンドルール" : "アウトバウンドルール", t: "grid", add: "新しいルールを追加", blank: () => ({ n: "", type: "HTTPS", port: "443", cidr: "0.0.0.0/0", act: "allow" }),
+  d: "ルールは番号の小さい順に評価され、最初に一致したルールで許可・拒否が決まります。どれにも一致しなければ、最後の「*」で拒否されます。",
+  cols: [
+    { k: "n", l: "ルール番号", t: () => "text", ph: "例：100" },
+    { k: "type", l: "タイプ", t: () => "sel", opts: () => NACL_TYPES.map(([a]) => [a, a]), onset: (row, v) => { row.port = NACL_TYPES.find((x) => x[0] === v)?.[1] ?? ""; } },
+    { k: "port", l: "ポート範囲", t: (row) => (row.type === "カスタム TCP" ? "text" : "ro"), ph: "例：1024-65535" },
+    { k: "cidr", l: dir === "in" ? "ソース" : "送信先", t: () => "text", ph: "例：0.0.0.0/0" },
+    { k: "act", l: "許可/拒否", t: () => "sel", opts: () => [["allow", "許可"], ["deny", "拒否"]] },
+  ],
+  v: (rows) => { const seen = new Set(); for (const r of rows) { const n = String(r.n).trim(); if (!/^\d+$/.test(n) || +n < 1 || +n > 32766) return `ルール番号「${n || "（空）"}」は 1〜32766 の数字で入れてください。`; if (seen.has(+n)) return `ルール番号 ${n} が重複しています。`; seen.add(+n); if (r.type === "カスタム TCP") { const m = /^(\d+)(?:-(\d+))?$/.exec(String(r.port).trim()); if (!m || +m[1] > 65535 || (m[2] && (+m[2] > 65535 || +m[2] < +m[1]))) return "カスタム TCP のポート範囲を入れてください（例：1024-65535）。"; } if (!parseCidr(r.cidr)) return `CIDR「${r.cidr || "（空）"}」が正しくありません（例：0.0.0.0/0、198.51.100.66/32）。`; } return ""; } });
+const toAcl = (r) => aclRule(String(r.n).trim(), r.type, String(r.port).trim(), String(r.cidr).trim(), r.act);
+Object.assign(FORMS, {
+  "nacl-create": { svc: "vpc", page: "vpc:nacls", title: "ネットワーク ACL を作成", submit: "ネットワーク ACL を作成",
+    steps: [{ t: "ネットワーク ACL の設定", fields: [
+      { k: "name", l: "名前 - オプション", t: "text", def: "", ph: "例：public-nacl" },
+      { k: "vpc", l: "VPC", t: "sel", req: true, def: "", opts: () => [["", "（VPC を選択）"], ...vpcOpts()] },
+      { k: "note", t: "info", html: () => "新しく作ったネットワーク ACL は、ルールを足すまで、インバウンドもアウトバウンドもすべて拒否します（デフォルトの ACL はすべて許可）。" },
+    ] }],
+    done: (v) => { S.vpc.nacls.push({ id: newId("acl"), name: v.name.trim(), vpc: v.vpc, def: false, inb: [], outb: [], assoc: [], r: S.region }); return "ネットワーク ACL を作成しました"; } },
+  "nacl-inb": { svc: "vpc", page: "vpc:nacls", title: "インバウンドルールを編集", submit: "変更を保存",
+    init: (a) => ({ rules: a.inb.map((r) => ({ ...r })) }),
+    steps: [{ t: "インバウンドルール", fields: [aclGrid("in")] }],
+    done: (v, a) => { a.inb = v.rules.map(toAcl); return "インバウンドルールを保存しました"; } },
+  "nacl-outb": { svc: "vpc", page: "vpc:nacls", title: "アウトバウンドルールを編集", submit: "変更を保存",
+    init: (a) => ({ rules: a.outb.map((r) => ({ ...r })) }),
+    steps: [{ t: "アウトバウンドルール", fields: [aclGrid("out")] }],
+    done: (v, a) => { a.outb = v.rules.map(toAcl); return "アウトバウンドルールを保存しました"; } },
+  "nacl-assoc": { svc: "vpc", page: "vpc:nacls", title: "サブネットの関連付けを編集", submit: "変更を保存",
+    init: (a) => ({ assoc: a.def ? aclAssoc(a).map((x) => x.id) : [...a.assoc] }),
+    steps: [{ t: "使用可能なサブネット", fields: [{ k: "assoc", l: "関連付けるサブネット", t: "multi", def: [], d: "1つのサブネットには、ネットワーク ACL が1つだけ関連付きます。ほかの ACL に付いていたサブネットは、こちらに付け替わります。外したサブネットには、デフォルトの ACL が効きます。", opts: (v, a) => S.vpc.subnets.filter((x) => x.vpc === a.vpc).map((x) => [x.id, `${nm(x)} ・ ${x.cidr}`, `現在のネットワーク ACL：${naclOf(S, x)?.id || "-"}${naclOf(S, x)?.def ? "（デフォルト）" : ""}`]) }] }],
+    done: (v, a) => { S.vpc.nacls.forEach((x) => { if (x !== a) x.assoc = x.assoc.filter((id) => !v.assoc.includes(id)); }); a.assoc = a.def ? [] : [...v.assoc]; return "サブネットの関連付けを保存しました"; } },
+  "vpce-rtbs": { svc: "vpc", page: "vpc:endpoints", title: "ルートテーブルの管理", submit: "ルートテーブルを変更",
+    init: (e) => ({ rtbs: [...e.rtbs] }),
+    steps: [{ t: "ルートテーブル", fields: [{ k: "rtbs", l: "ルートテーブル", t: "multi", def: [], d: "チェックしたルートテーブルに、このサービス向けの経路が入ります。外したルートテーブルからは、経路が消えます。", opts: (v, e) => S.vpc.rtbs.filter((t) => t.vpc === e.vpc).map((t) => [t.id, `${t.id}（${t.name || "メイン"}）`, t.main ? "メインルートテーブル" : `関連付け：${t.assoc.map((a) => subOf(a)?.name || a).join(", ") || "なし"}`]) }] }],
+    done: (v, e) => { S.vpc.rtbs.filter((t) => t.vpc === e.vpc).forEach((t) => { t.routes = t.routes.filter((x) => x.target !== e.id); if (v.rtbs.includes(t.id)) t.routes.push({ dest: e.svcName, target: e.id }); }); e.rtbs = [...v.rtbs]; return "ルートテーブルを変更しました"; } },
+  "kms-users": { svc: "kms", page: "kms:keys", title: "キーユーザーを編集（キーポリシー）", submit: "変更を保存",
+    init: (k) => ({ users: [...k.users] }),
+    steps: [{ t: "キーユーザー", fields: [{ k: "users", l: "このアカウントのキーユーザー", t: "multi", def: [], d: "チェックしたロールは、キーポリシーにより、このキーで暗号化・復号（kms:Encrypt・kms:Decrypt など）ができます。", opts: () => S.iam.roles.map((r) => [r.name, r.name, r.desc]) }] }],
+    done: (v, k) => { k.users = [...v.users]; return "キーポリシーを更新しました"; } },
+});
+{
+  const wrap3 = (k, f) => { const d = PAGES[k].detail; PAGES[k].detail = (r) => d(r) + f(r); };
+  wrap3("vpc:subnets", (r) => { const a = naclOf(S, r); return a ? kv([["ネットワーク ACL", `${esc(nm(a))}${a.def ? "（デフォルト）" : ""}`]]) : ""; });
+  wrap3("ec2:instances", (r) => (r.reads ? `<h4 class="aw-h4">アプリのログ（直近・S3 から ${esc(r.obj || "")} を読む処理）</h4><pre class="aw-pre">${esc(kmsReadLog(S, r))}</pre>` : ""));
+  const epDos = PAGES["vpc:endpoints"].dos; PAGES["vpc:endpoints"].dos = (r) => [...(r.kind === "gateway" ? [{ k: "vpce-rtbs", l: "ルートテーブルの管理", form: "vpce-rtbs", pri: true }] : []), ...epDos(r)];
+  const kDos = PAGES["kms:keys"].dos; PAGES["kms:keys"].dos = (r) => [{ k: "kms-users", l: "キーユーザーを編集", form: "kms-users" }, ...kDos(r)];
+  const sDel = PAGES["vpc:subnets"].del; PAGES["vpc:subnets"].del = (r) => { const e = sDel(r); if (!e) S.vpc.nacls.forEach((a) => (a.assoc = a.assoc.filter((x) => x !== r.id))); return e; };
+  const vDel = PAGES["vpc:vpcs"].del; PAGES["vpc:vpcs"].del = (r) => { const e = vDel(r); if (!e) S.vpc.nacls = S.vpc.nacls.filter((a) => a.vpc !== r.id); return e; };
+}
+
 function openForm(id, ctx = null) {
   const form = FORMS[id]; const vals = {};
   for (const f of allFields(form)) if (f.k && f.t !== "h" && f.t !== "info") vals[f.k] = typeof f.def === "function" ? f.def(ctx) : structuredClone(f.def ?? "");
