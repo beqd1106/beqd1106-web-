@@ -1,8 +1,8 @@
 // 操作トレーニング（AWS・SAA）— マネジメントコンソールの「配置・流れ・用語・設定項目の名前」に合わせた練習用シミュレーター。
 // AWSのロゴ・サービスアイコン画像は使わない。実在のAWSには接続せず、すべてブラウザ内の擬似状態で動く。
 // サービスの画面（一覧・詳細・作成ウィザード）は部品として共通化してあり、お題は train_aws_tasks.js に足すだけで増やせる。
-import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn, naclOf, naclDecide, aclRule, kmsReadLog } from "./train_aws_tasks.js?v=6";
-import { FILL } from "./train_aws_fill.js?v=2";
+import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn, naclOf, naclDecide, aclRule, kmsReadLog, hcOk, dnsAnswer, snsDelivery } from "./train_aws_tasks.js?v=7";
+import { FILL } from "./train_aws_fill.js?v=3";
 import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml, oopsHtml } from "./train_nav.js?v=6";
 import { createHistory, isMac, bindKeys } from "./train_keys.js?v=3";
 // 意図しない操作の「戻る」案内（本物のコンソールに「元に戻す」はない。練習では戻せるようにする）
@@ -293,7 +293,7 @@ const PAGES = {
     detail: (r) => `<h4 class="aw-h4">レコード</h4>` + mini(["レコード名", "タイプ", "ルーティングポリシー", "レコード ID", "値", "TTL（秒）", "ヘルスチェック"], r.recs.map((x) => [esc(x.name), esc(x.type), esc(x.policy === "failover" ? `フェイルオーバー（${x.fo === "primary" ? "プライマリ" : "セカンダリ"}）` : { simple: "シンプル", weighted: "加重", latency: "レイテンシー", geo: "地理的" }[x.policy]), esc(x.sid || "-"), esc(x.value), esc(x.ttl), esc(S.r53.hcs.find((h) => h.id === x.hc)?.name || "-")])),
     dos: () => [{ k: "r53-record", l: "レコードを作成", form: "r53-record", pri: true }, { k: "r53-recdel", l: "レコードを削除", form: "r53-recdel" }] },
   "r53:hcs": { t: "ヘルスチェック", rows: () => S.r53.hcs, id: (r) => r.id, global: true,
-    cols: [["名前", (r) => `<b>${esc(r.name)}</b>`], ["ステータス", () => badge("正常")], ["モニタリング対象", (r) => esc(`${r.proto}://${r.ep}:${r.port}${r.proto === "TCP" ? "" : r.path}`)], ["ヘルスチェック ID", (r) => esc(r.id)]],
+    cols: [["名前", (r) => `<b>${esc(r.name)}</b>`], ["ステータス", (r) => (hcOk(S, r) ? badge("正常") : badge("異常", "ng"))], ["モニタリング対象", (r) => esc(`${r.proto}://${r.ep}:${r.port}${r.proto === "TCP" ? "" : r.path}`)], ["ヘルスチェック ID", (r) => esc(r.id)]],
     create: ["ヘルスチェックを作成", "r53-hc"],
     detail: (r) => kv([["プロトコル", esc(r.proto)], ["エンドポイント", esc(r.ep)], ["ポート", esc(r.port)], ["パス", esc(r.proto === "TCP" ? "" : r.path)]]),
     dos: () => [{ k: "delete", l: "削除", del: true }],
@@ -1160,6 +1160,8 @@ Object.assign(FORMS, {
   wrap3("vpc:subnets", (r) => { const a = naclOf(S, r); return a ? kv([["ネットワーク ACL", `${esc(nm(a))}${a.def ? "（デフォルト）" : ""}`]]) : ""; });
   wrap3("ec2:instances", (r) => (r.reads ? `<h4 class="aw-h4">アプリのログ（直近・S3 から ${esc(r.obj || "")} を読む処理）</h4><pre class="aw-pre">${esc(kmsReadLog(S, r))}</pre>` : ""));
   const epDos = PAGES["vpc:endpoints"].dos; PAGES["vpc:endpoints"].dos = (r) => [...(r.kind === "gateway" ? [{ k: "vpce-rtbs", l: "ルートテーブルの管理", form: "vpce-rtbs", pri: true }] : []), ...epDos(r)];
+  wrap3("r53:zones", (r) => { const names = [...new Set(r.recs.filter((x) => x.policy === "failover").map((x) => x.name))]; if (!names.length) return ""; return `<h4 class="aw-h4">（練習用）DNS の応答テスト${(S.r53.down || []).length ? `・障害中のサーバー：${esc(S.r53.down.join(", "))}` : ""}</h4>` + mini(["問い合わせる名前", "返る値", "理由"], names.map((n) => { const a = dnsAnswer(S, r, n); return [esc(n), a ? `<b>${esc(a.rec.value)}</b>（${a.rec.fo === "secondary" ? "セカンダリ" : "プライマリ"}）` : "-", esc(a?.why || "")]; })); });
+  wrap3("sns:topics", (r) => { const d = snsDelivery(S, r); if (!d.some((x) => x.s.proto === "sqs")) return ""; return `<h4 class="aw-h4">（練習用）テスト発行の結果</h4>` + mini(["宛先", "結果", "理由"], d.map((x) => [esc(x.q?.name || x.s.ep), x.ok ? badge("届いた") : badge("届かない", "ng"), esc(x.why)])); });
   const kDos = PAGES["kms:keys"].dos; PAGES["kms:keys"].dos = (r) => [{ k: "kms-users", l: "キーユーザーを編集", form: "kms-users" }, ...kDos(r)];
   const sDel = PAGES["vpc:subnets"].del; PAGES["vpc:subnets"].del = (r) => { const e = sDel(r); if (!e) S.vpc.nacls.forEach((a) => (a.assoc = a.assoc.filter((x) => x !== r.id))); return e; };
   const vDel = PAGES["vpc:vpcs"].del; PAGES["vpc:vpcs"].del = (r) => { const e = vDel(r); if (!e) S.vpc.nacls = S.vpc.nacls.filter((a) => a.vpc !== r.id); return e; };

@@ -48,7 +48,7 @@ export function emptyState() {
     kms: { keys: [] },
     backup: { vaults: [], plans: [] },
     efs: { fs: [] },
-    r53: { zones: [], hcs: [] },
+    r53: { zones: [], hcs: [], down: [] },
     cf: { dists: [] },
     orgs: { accts: [], ous: [], scps: [] },
     secrets: { items: [] },
@@ -231,6 +231,27 @@ export function kmsReadLog(S, inst) {
   return `GetObject ${obj}\n200 OK：ファイルを読み込みました（${k ? `SSE-KMS・キー ${k.alias} で復号` : "SSE-S3"}）。`;
 }
 const SSM_POL = "AmazonSSMManagedInstanceCore";
+// Route 53：ヘルスチェックの結果（練習用に「障害中のサーバー」を S.r53.down に持つ）と、フェイルオーバーの応答
+export const hcOk = (S, hc) => !!hc && !(S.r53.down || []).includes(String(hc.ep).trim());
+export function dnsAnswer(S, zone, name, type = "A") {
+  const rs = zone.recs.filter((r) => r.name === name && r.type === type); if (!rs.length) return null;
+  const fo = rs.filter((r) => r.policy === "failover");
+  if (!fo.length) return { rec: rs[0], why: "" };
+  const pri = fo.find((r) => r.fo === "primary"), sec = fo.find((r) => r.fo === "secondary");
+  const priOk = pri && (!pri.hc || hcOk(S, S.r53.hcs.find((h) => h.id === pri.hc)));
+  if (pri && priOk) return { rec: pri, why: pri.hc ? "プライマリのヘルスチェックが正常" : "プライマリにヘルスチェックがないので、常に正常として扱われる" };
+  if (sec) return { rec: sec, why: "プライマリのヘルスチェックが異常なので、セカンダリを返す" };
+  return { rec: pri, why: "セカンダリがないので、異常でもプライマリを返す" };
+}
+// SNS → SQS：キューのアクセスポリシーで、そのトピックからの送信（sqs:SendMessage）が許可されているか
+export function snsDelivery(S, topic) {
+  return S.sns.subs.filter((s) => s.topic === topic.arn).map((s) => {
+    if (s.proto !== "sqs") return { s, ok: s.status === "confirmed", why: s.status === "confirmed" ? "" : "確認保留中" };
+    const q = S.sqs.queues.find((x) => x.arn === s.ep); if (!q) return { s, ok: false, why: "キューがありません" };
+    const ok = q.allow.includes(topic.arn) || q.allow.includes("*");
+    return { s, q, ok, why: ok ? "" : "キューのアクセスポリシーで、このトピックからの送信（sqs:SendMessage）が許可されていない" };
+  });
+}
 
 /* ---------- 下準備（前のお題までにできている、という想定のリソース） ---------- */
 function baseNet(S, { twoAz = false, nat = false } = {}) {
@@ -1668,7 +1689,73 @@ export const TASKS = [
       ];
     },
   },
+  /* 47 --------------------------------------------------------------- */
+  {
+    id: "a47", cat: "可用性・DR", level: "試験", type: "fix",
+    practice: "フェイルオーバーは「ヘルスチェックが異常」になって初めて切り替わります。プライマリにヘルスチェックを付けていないと、Route 53 はプライマリを常に正常として扱い、障害中でもプライマリの IP を返し続けます。障害訓練で、実際に切り替わるかを確かめます。",
+    points: ["フェイルオーバールーティング：プライマリが正常ならプライマリ、異常ならセカンダリを返す（アクティブ/パッシブ）", "プライマリのレコードには、プライマリのサーバーを見るヘルスチェックを関連付ける。付けないと常に正常扱い", "ヘルスチェックの対象（IP・ポート・パス）を取り違えると、障害を見逃す", "TTL が長いと、切り替わったあとも古い答えがキャッシュに残る（短めにする）", "ALB などの AWS リソースなら、エイリアスレコードの「ターゲットのヘルスを評価」も使える"],
+    svc: ["r53"], app: "Route 53", title: "Route 53 のフェイルオーバーが切り替わらない",
+    symptom: "障害訓練で、東京のサーバー（192.0.2.10）を止めました。待機系（198.51.100.20）に切り替わるはずが、www.example.com は 192.0.2.10 を返し続け、サイトが見られません。",
+    goal: "プライマリが異常になったら、www.example.com がセカンダリを返すように直します。",
+    req: ["プライマリのサーバー 192.0.2.10 を見るヘルスチェックを用意する（HTTP・ポート 80・パス /health）", "www.example.com のプライマリのレコード（192.0.2.10）に、そのヘルスチェックを関連付ける", "セカンダリのレコード（198.51.100.20）は残す", "ゾーンの詳細の「DNS の応答テスト」で、障害中はセカンダリが返る", "TTL は 60 秒以下"],
+    steps: ["まず調べる：ホストゾーン example.com のレコードと、ヘルスチェックの一覧（モニタリング対象）を見比べる", "ヘルスチェック →「ヘルスチェックを作成」で 192.0.2.10 を見るものを作る", "ホストゾーンで、プライマリのレコードを削除し、同じ内容でヘルスチェックを付けて作り直す", "「DNS の応答テスト」を確かめて、上の「採点する」を押す"],
+    note: "ホストゾーン example.com に、www.example.com のフェイルオーバーレコード（プライマリ 192.0.2.10・セカンダリ 198.51.100.20）があります。ヘルスチェック site-hc もあります。いまは訓練で 192.0.2.10 が止まっています。",
+    lessons: ["l-rs5"],
+    seed: () => {
+      const S = emptyState(); S.r53.down = ["192.0.2.10"];
+      S.r53.hcs.push({ id: "hc-0site0001", name: "site-hc", proto: "HTTP", ep: "198.51.100.20", port: "80", path: "/health" });
+      const rec = (o) => ({ name: "www.example.com", type: "A", policy: "failover", hc: "", sid: "", ttl: "60", wt: "", ...o });
+      S.r53.zones.push({ id: "Z0123456789EXAMPLE", name: "example.com", recs: [{ name: "example.com", type: "NS", value: "ns-1.awsdns-01.org 他3件", policy: "simple", ttl: "172800", sid: "", fo: "", hc: "", wt: "" }, rec({ value: "192.0.2.10", fo: "primary", sid: "tokyo-primary" }), rec({ value: "198.51.100.20", fo: "secondary", sid: "osaka-secondary", hc: "hc-0site0001" })] });
+      return S;
+    },
+    checks: (S) => {
+      const z = S.r53.zones[0]; const recs = z?.recs.filter((r) => r.name === "www.example.com" && r.type === "A") || [];
+      const pri = recs.find((r) => r.policy === "failover" && r.fo === "primary"), sec = recs.find((r) => r.policy === "failover" && r.fo === "secondary");
+      const phc = S.r53.hcs.find((h) => h.id === pri?.hc); const ans = z ? dnsAnswer(S, z, "www.example.com") : null;
+      const zT = (f, form) => [`[data-form="${form}"] [data-f="${f}"]`, `[data-do="${form}"][data-for="${z?.id}"]`, `.aw-row[data-id="${z?.id}"]`, `[data-page="r53:zones"]`, `[data-svc="r53"]`];
+      return [
+        C(S.r53.hcs.some((h) => h.ep.trim() === "192.0.2.10" && h.proto === "HTTP" && h.port === "80" && h.path === "/health"), "192.0.2.10 を見るヘルスチェックがある（HTTP・80・/health）", "l-rs5", "今あるヘルスチェック site-hc は、セカンダリ（198.51.100.20）を見ています。これではプライマリの障害が分かりません。", "ヘルスチェック →「ヘルスチェックを作成」。名前 primary-hc、HTTP、192.0.2.10、ポート 80、パス /health。", T.form("r53-hc", "ep", "r53-hc", "r53:hcs", "r53")),
+        C(!!pri && pri.value.trim() === "192.0.2.10" && !!phc && phc.ep.trim() === "192.0.2.10", "プライマリのレコード（192.0.2.10）に、192.0.2.10 を見るヘルスチェックが付いている", "l-rs5", "プライマリのレコードにヘルスチェックがないと、Route 53 はプライマリを常に正常として扱います。だから、サーバーが止まってもプライマリを返し続けます。", "プライマリのレコードを「レコードを削除」で消し、「レコードを作成」で同じ内容（www・A・192.0.2.10・フェイルオーバー・プライマリ・レコード ID tokyo-primary・TTL 60）に、ヘルスチェック primary-hc を付けて作り直します。", pri && !pri.hc ? zT("del", "r53-recdel") : zT("hc", "r53-record")),
+        C(!!sec && sec.value.trim() === "198.51.100.20", "セカンダリのレコード（198.51.100.20）が残っている", "l-rs5", "セカンダリがないと、切り替える先がありません。", "セカンダリ（osaka-secondary）は消さずに残します。", zT("fo", "r53-record")),
+        C(!!ans && ans.rec.value.trim() === "198.51.100.20", "障害中、www.example.com がセカンダリ（198.51.100.20）を返す", "l-rs5", `今の応答は ${ans?.rec.value || "なし"} です（${ans?.why || "レコードがありません"}）。`, "ホストゾーン example.com の詳細で「DNS の応答テスト」を確かめます。", [`.aw-row[data-id="${z?.id}"]`, `[data-page="r53:zones"]`, `[data-svc="r53"]`]),
+        C(recs.length > 0 && recs.every((r) => Number(r.ttl) <= 60), "TTL が 60 秒以下", "l-rs5", "TTL が長いと、切り替わったあとも、利用者側のキャッシュに古い IP が残ります。", "作り直すとき TTL を 60 にします。", zT("ttl", "r53-record")),
+      ];
+    },
+  },
+  /* 48 --------------------------------------------------------------- */
+  {
+    id: "a48", cat: "アプリ連携", level: "実務", type: "fix",
+    practice: "SNS のトピックから SQS のキューに配るには、サブスクリプションを作るだけでなく、キュー側のアクセスポリシーで「そのトピックからの送信」を許可する必要があります。許可のないキューには、メッセージが届きません。",
+    points: ["SNS → SQS のファンアウト：1つの発行を、複数のキューに同時に配る", "キューのアクセスポリシーで、トピック（aws:SourceArn）からの sqs:SendMessage を許可する", "「すべての送信元」を許可すると、誰でもキューに書き込めてしまう。トピックを指定する", "キューを削除して作り直すと、アクセスポリシーも作り直しになる（入れ直しを忘れやすい）"],
+    svc: ["sns", "sqs"], app: "SNS", title: "SNS から一部の SQS キューにだけ届かない",
+    symptom: "注文イベントを order-events トピックに発行すると、在庫（inventory-queue）には届きますが、請求（billing-queue）には届きません。先週、billing-queue を作り直しました。新しく配送（shipping-queue）にも配りたいと頼まれています。",
+    goal: "order-events の発行が、在庫・請求・配送の3つのキューすべてに届くようにします。",
+    req: ["billing-queue のアクセスポリシーで、order-events からの送信を許可する", "shipping-queue を order-events にサブスクライブし（Amazon SQS）、アクセスポリシーも許可する", "トピックの詳細の「テスト発行の結果」で、3つとも届く", "どのキューも「すべての送信元」は許可しない"],
+    steps: ["まず調べる：SNS → トピック order-events の詳細で「テスト発行の結果」を見る", "SQS → billing-queue →「アクセスポリシーを編集」で order-events を選ぶ", "SNS →「サブスクリプションの作成」で shipping-queue を宛先にし、shipping-queue のアクセスポリシーも許可する", "上の「採点する」を押す"],
+    note: "スタンダードトピック order-events と、キュー inventory-queue（購読済み・許可済み）、billing-queue（購読済み）、shipping-queue（まだ何もしていない）があります。",
+    lessons: ["l-rs1"],
+    seed: () => {
+      const S = emptyState(); const arn = `arn:aws:sns:${TOKYO}:123456789012:order-events`;
+      S.sns.topics.push({ name: "order-events", type: "standard", arn, r: TOKYO });
+      const inv = addQueue(S, "inventory-queue"); inv.allow.push(arn); const bil = addQueue(S, "billing-queue"); addQueue(S, "shipping-queue");
+      S.sns.subs.push({ id: "sub-0inv0001", topic: arn, proto: "sqs", ep: inv.arn, status: "confirmed", r: TOKYO }, { id: "sub-0bil0001", topic: arn, proto: "sqs", ep: bil.arn, status: "confirmed", r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const tp = S.sns.topics.find((t) => t.name === "order-events"); const d = tp ? snsDelivery(S, tp) : []; const Q = (n) => S.sqs.queues.find((q) => q.name === n);
+      const got = (n) => d.some((x) => x.q?.name === n && x.ok); const qT = (n) => T.act("sqs-policy", "topic", "sqs-policy", n, "sqs:queues", "sqs");
+      const star = S.sqs.queues.find((q) => q.allow.includes("*"));
+      return [
+        C(got("billing-queue"), "billing-queue に届く（アクセスポリシーで order-events を許可）", "l-rs1", "サブスクリプションはありますが、billing-queue のアクセスポリシーに order-events からの送信の許可がありません。作り直したときに、ポリシーが消えています。", "SQS → billing-queue →「アクセスポリシーを編集」で order-events の ARN を選びます。", qT("billing-queue")),
+        C(!!tp && S.sns.subs.some((s) => s.topic === tp.arn && s.proto === "sqs" && s.ep === Q("shipping-queue")?.arn), "shipping-queue へのサブスクリプション（Amazon SQS）がある", "l-rs1", "配送のキューが、まだトピックの宛先に入っていません。", "SNS →「サブスクリプションの作成」。トピック order-events、プロトコル Amazon SQS、エンドポイントは shipping-queue の ARN。", T.form("sns-sub", "proto", "sns-sub", "sns:subs", "sns")),
+        C(got("shipping-queue"), "shipping-queue に届く", "l-rs1", "サブスクリプションを作っても、キュー側のアクセスポリシーで許可しないと届きません。", "SQS → shipping-queue →「アクセスポリシーを編集」で order-events を選びます。", qT("shipping-queue")),
+        C(got("inventory-queue"), "inventory-queue にも届いたまま", "l-rs1", "在庫のキューに届かなくなっています。許可やサブスクリプションを消していないか確かめます。", "inventory-queue のサブスクリプションと許可は、そのままにします。", qT("inventory-queue")),
+        C(!star, "「すべての送信元」を許可したキューがない", "l-rs1", "すべての送信元を許可すると、ほかのアカウントやサービスからも、誰でもキューに書き込めます。許可は order-events に絞ります。", "アクセスポリシーを編集で「許可をすべて消す」を選び、order-events だけを許可し直します。", star ? qT(star.name) : []),
+      ];
+    },
+  },
 ];
+
 /* ---------- 一覧の絞り込み・レッスン名 ---------- */
 export const CATS = ["IAM", "セキュリティ", "ネットワーク", "コンピューティング", "ストレージ", "データベース", "アプリ連携", "配信", "可用性・DR", "監視", "コスト", "トラブル対応"];
 export const LEVELS = ["入門", "実務", "試験"];
