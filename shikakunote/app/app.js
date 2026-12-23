@@ -358,7 +358,8 @@ function pickMix(D, n, domain) {
   // 未出題を中心に、苦手を少し混ぜる
   const out = [...shuffle(weak).slice(0, Math.min(2, n)), ...shuffle(unseen)];
   for (const q of shuffle(rest)) out.push(q);
-  return [...new Map(out.map((q) => [q.id, q])).values()].slice(0, n);
+  const uniq = [...new Map(out.map((q) => [q.id, q])).values()];
+  return [...uniq.filter((q) => !lastIds.has(q.id)), ...uniq.filter((q) => lastIds.has(q.id))].slice(0, n);
 }
 function studyDays() { return new Set(Object.entries(S.days).filter(([, v]) => Object.keys(v).length).map(([k]) => k)); }
 // 休息日：7日に1日までは、学習しなかった日があっても連続が切れない（iOS版 StudyStreak と同じ規則）
@@ -558,7 +559,7 @@ async function viewPractice() {
     <div class="stack">
       <a class="card press row" href="#/quiz/mix"><span class="ic ic-orange" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center">${I.shuffle}</span><div style="flex:1"><b style="color:var(--navy)">ミックス5問</b><div class="cap">未出題を中心に全分野から・約3分</div></div>${I.chev}</a>
       <a class="card press row" href="#/quiz/review"><span class="ic ic-red" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center">${I.redo}</span><div style="flex:1"><b style="color:var(--navy)">復習</b><div class="cap">${due ? `期限の来た問題 ${due}問` : "今日の復習はありません"}</div></div>${I.chev}</a>
-      <a class="card press row" href="#/quiz/wrong"><span class="ic ic-red" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center">${I.x}</span><div style="flex:1"><b style="color:var(--navy)">最後に間違えた問題</b><div class="cap">${wrongN}問</div></div>${I.chev}</a>
+      <a class="card press row" href="#/quiz/wrong"><span class="ic ic-red" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center">${I.x}</span><div style="flex:1"><b style="color:var(--navy)">間違えた問題をどんどん解く</b><div class="cap">${wrongN ? `${wrongN}問・5問ずつ続けて、正解したものから減っていく` : "いまはありません"}</div></div>${I.chev}</a>
       <a class="card press row" href="#/quiz/fav"><span class="ic ic-orange" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center">${I.star}</span><div style="flex:1"><b style="color:var(--navy)">お気に入り</b><div class="cap">${favN}問</div></div>${I.chev}</a>
     </div>
     <h2 class="h-sec">分野をえらんで5問</h2>
@@ -571,12 +572,13 @@ async function viewPractice() {
 
 /* ---------- 演習 ---------- */
 let Q = null; // 進行中の演習
+let lastIds = new Set(); // 直前の区切りで出した問題（続けて解くとき、同じ問題がすぐ出ないように）
 async function viewQuiz(mode, arg) {
   const D = await examData(S.exam); const st = exState();
   let ids, title;
   if (mode === "resume" && st.sess) { ids = st.sess.ids; title = st.sess.title; }
   else if (mode === "review") { ids = dueIds().slice(0, SET_SIZE); title = "復習"; }
-  else if (mode === "wrong") { ids = shuffle(Object.entries(st.r).filter(([, r]) => r[0] === 0).map(([id]) => id)).slice(0, SET_SIZE); title = "間違えた問題"; }
+  else if (mode === "wrong") { const w = shuffle(Object.entries(st.r).filter(([, r]) => r[0] === 0).map(([id]) => id)); ids = [...w.filter((id) => !lastIds.has(id)), ...w.filter((id) => lastIds.has(id))].slice(0, SET_SIZE); title = "間違えた問題"; }
   else if (mode === "fav") { ids = shuffle(st.fav).slice(0, SET_SIZE); title = "お気に入り"; }
   else if (mode === "one") { ids = pickMix(D, 1).map((q) => q.id); title = "1問だけ"; }
   else if (mode === "d") { ids = pickMix(D, SET_SIZE, arg).map((q) => q.id); title = domainInfo(arg)?.title || "分野別"; }
@@ -696,6 +698,7 @@ function drawDone() {
   const missed = Q.ids.filter((_, i) => Q.results[i] === false);
   const tc = todayCount(), goal = S.set.goal;
   const st = exState(); st.sess = null; save();
+  lastIds = new Set(Q.ids);
   const nl = nextLessonOf(Q.D, st);
   // レッスンの確認問題のあと：次のレッスンか、別の確認問題か。確認問題を全部解いたら、次のレッスンかランダム問題か
   const ql = Q.mode === "lesson" ? Q.D.lessons.find((x) => x.id === Q.arg) : null;
@@ -714,6 +717,18 @@ function drawDone() {
     // 次のレッスンへ（大きいボタン）はそのまま、選択肢として下に足す
     if (dn) more = `<a class="btn btn-secondary btn-block" href="#/quiz/drill/${dl.id}?k=${Date.now()}" id="againQ">もう一度ランダム問題（${Math.min(dn, DRILL_SIZE)}問・別の組み合わせ）</a>`;
   }
+  // ミックス・分野別・間違えた問題は、何回でも続けて解ける（区切りごとに別の問題。押すたびに違うアドレスにして、同じ画面と見なされて止まるのを防ぐ）
+  const k = Date.now();
+  const wrongLeft = Object.values(st.r).filter((r) => r[0] === 0).length;
+  if (!ql && !dl) {
+    if (Q.mode === "wrong" || (Q.mode === "ids" && Q.ids.every((id) => st.r[id]))) {
+      if (wrongLeft) lead = `<div class="stack" style="margin-top:16px"><a class="btn btn-cta btn-block" href="#/quiz/wrong?k=${k}" id="contQ">続けて間違えた問題（残り${wrongLeft}問）</a></div>`;
+      else lead = `<p class="muted" style="margin:14px 0 0;text-align:center">間違えた問題は、すべて解き直せました。</p>`;
+    } else if (["mix", "two", "one", "d", "review", "fav"].includes(Q.mode)) {
+      const dom = Q.mode === "d" ? Q.arg : "";
+      lead = `<div class="stack" style="margin-top:16px"><a class="btn btn-cta btn-block" href="#/quiz/${dom ? "d/" + dom : "mix"}?k=${k}" id="contQ">続けて次の${SET_SIZE}問（${dom ? "同じ分野" : "ミックス"}・約3分）</a></div>`;
+    }
+  }
   // 次のレッスンへ進むか選ぶところに、この資格全体の進み具合を出す（達成感のため）
   const ln = Q.D.lessons.length, rn = Q.D.lessons.filter((x) => st.lessons.includes(x.id)).length, pct = ln ? Math.floor((rn / ln) * 100) : 0;
   const prog = nl && ln ? `<div class="overall" aria-label="全体の進み具合 ${pct}%"><div class="overall-top"><span class="cap">全体の進み具合</span><b class="num">${pct}%</b></div><div class="bar"><i style="width:${pct}%"></i></div><span class="cap num">レッスン ${rn}/${ln}本・あと${ln - rn}本</span></div>` : "";
@@ -730,7 +745,7 @@ function drawDone() {
     <div class="stack" style="margin-top:16px">
       ${ql && nl ? `<a class="btn ${lead ? "btn-secondary" : "btn-cta"} btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>${more}` : ""}
       ${missed.length ? `<a class="btn ${(ql && nl) || lead ? "btn-secondary" : "btn-cta"} btn-block" href="#/quiz/ids/${missed.join(",")}">間違えた${missed.length}問をもう一度</a>` : ""}
-      ${ql && nl ? "" : nl ? `<a class="btn ${missed.length || lead ? "btn-secondary" : "btn-cta"} btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>${more}` : more || lead ? more : `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/quiz/${Q.mode === "d" ? "d/" + Q.D.byId.get(Q.ids[0]).domain : "mix"}?n=2" data-two>あと2問だけ（約1分）</a>`}
+      ${ql && nl ? "" : nl ? `<a class="btn ${missed.length || lead ? "btn-secondary" : "btn-cta"} btn-block" href="#/lesson/${nl.id}">次のレッスンへ：${esc(nl.title)}</a>${more}` : more || lead ? more : `<a class="btn ${missed.length ? "btn-secondary" : "btn-cta"} btn-block" href="#/quiz/${Q.mode === "d" ? "d/" + Q.D.byId.get(Q.ids[0]).domain : "mix"}?n=2&k=${k}" data-two>あと2問だけ（約1分）</a>`}
       <a class="btn btn-ghost btn-block" href="#/home">今日はここまで</a>
     </div>`);
   topbar("back", "#/home", "結果");
