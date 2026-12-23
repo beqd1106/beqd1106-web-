@@ -1,8 +1,8 @@
 // 操作トレーニング（AWS・SAA）— マネジメントコンソールの「配置・流れ・用語・設定項目の名前」に合わせた練習用シミュレーター。
 // AWSのロゴ・サービスアイコン画像は使わない。実在のAWSには接続せず、すべてブラウザ内の擬似状態で動く。
 // サービスの画面（一覧・詳細・作成ウィザード）は部品として共通化してあり、お題は train_aws_tasks.js に足すだけで増やせる。
-import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn, naclOf, naclDecide, aclRule, kmsReadLog, hcOk, dnsAnswer, snsDelivery, vpcReach, dbConnect } from "./train_aws_tasks.js?v=9";
-import { FILL } from "./train_aws_fill.js?v=5";
+import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn, naclOf, naclDecide, aclRule, kmsReadLog, hcOk, dnsAnswer, snsDelivery, vpcReach, dbConnect, s3Cur } from "./train_aws_tasks.js?v=10";
+import { FILL } from "./train_aws_fill.js?v=6";
 import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml, oopsHtml } from "./train_nav.js?v=6";
 import { createHistory, isMac, bindKeys } from "./train_keys.js?v=3";
 // 意図しない操作の「戻る」案内（本物のコンソールに「元に戻す」はない。練習では戻せるようにする）
@@ -1202,6 +1202,24 @@ Object.assign(FORMS, {
   const w4 = (k, f) => { const d = PAGES[k].detail; PAGES[k].detail = (r) => d(r) + f(r); };
   w4("lambda:fns", (r) => { if (!r.dbHost) return ""; const c = dbConnect(S, r); return kv([["DB_HOST", esc(r.dbHost)]]) + `<h4 class="aw-h4">（練習用）ピーク時の接続テスト（同時実行 ${esc(r.peak)}）</h4>` + mini(["経路", "DB への接続", "結果", "理由"], [[c.via === "proxy" ? "関数 → RDS Proxy → DB" : "関数 → DB（直接）", `${c.conns} / 上限 ${c.max}`, c.ok ? badge("成功") : badge("失敗", "ng"), esc(c.why)]]); });
   const fDos = PAGES["lambda:fns"].dos; PAGES["lambda:fns"].dos = (r) => [...(r.dbHost ? [{ k: "fn-db", l: "データベースの接続先を変更", form: "fn-db" }] : []), ...fDos(r)];
+}
+
+/* ---------- S3 のバージョン ---------- */
+{
+  const verLab = (o, v) => `${o.key}｜${v.dm ? "削除マーカー" : v.date}｜${v.id}${o.vers[0] === v ? "（最新）" : ""}`;
+  const allVers = (b, f = () => true) => (b.objs || []).flatMap((o) => o.vers.filter((v) => f(o, v)).map((v) => [`${o.key}::${v.id}`, verLab(o, v)]));
+  const find = (b, val) => { const [key, id] = String(val).split("::"); const o = (b.objs || []).find((x) => x.key === key); return { o, v: o?.vers.find((x) => x.id === id) }; };
+  const SITE = { good: "価格は正しく表示されています", empty: "価格が全部 0 円になっています（中身が空）", old: "おとといの価格が表示されています（きのうの改定が反映されていない）" };
+  Object.assign(FORMS, {
+    "s3-restore": { svc: "s3", page: "s3:buckets", title: "以前のバージョンを復元", submit: "コピーして最新にする",
+      steps: [{ t: "復元するバージョン", fields: [{ k: "info", t: "info", html: () => "選んだバージョンを同じキーにコピーし、新しい最新のバージョンにします。今の最新は「以前のバージョン」として残ります。" }, { k: "ver", l: "バージョン", t: "sel", req: true, def: "", opts: (v, b) => [["", "（選択）"], ...allVers(b, (o, x) => !x.dm && o.vers[0] !== x)] }] }],
+      done: (v, b) => { const { o, v: x } = find(b, v.ver); if (!o || !x) return "バージョンが見つかりません"; o.vers.unshift({ ...x, id: newId("ver").replace("ver-", "r"), date: "12/23 いま" }); return `${o.key} を ${x.date} の内容で復元しました`; } },
+    "s3-verdel": { svc: "s3", page: "s3:buckets", title: "バージョンを削除", submit: "完全に削除",
+      steps: [{ t: "削除するバージョン", fields: [{ k: "info", t: "info", warn: true, html: () => "バージョンを指定した削除は、取り消せない完全な削除です（削除マーカーを消すと、1つ前のバージョンが最新に戻ります）。" }, { k: "ver", l: "バージョン", t: "sel", req: true, def: "", opts: (v, b) => [["", "（選択）"], ...allVers(b)] }] }],
+      done: (v, b) => { const { o, v: x } = find(b, v.ver); if (!o || !x) return "バージョンが見つかりません"; o.vers = o.vers.filter((y) => y !== x); if (!o.vers.length) b.objs = b.objs.filter((y) => y !== o); return x.dm ? `${o.key} の削除マーカーを削除しました` : `${o.key} のバージョン ${x.id} を完全に削除しました`; } },
+  });
+  const d = PAGES["s3:buckets"].detail; PAGES["s3:buckets"].detail = (r) => d(r) + (r.objs ? `<h4 class="aw-h4">オブジェクト（バージョンを表示）</h4>` + mini(["キー", "バージョン ID", "最終更新", "サイズ", "種類"], r.objs.flatMap((o) => o.vers.map((v, i) => [i === 0 ? `<b>${esc(o.key)}</b>` : "", esc(v.id), esc(v.dm ? v.date : v.date), esc(v.size), v.dm ? badge("削除マーカー", "warn") : i === 0 ? badge("最新") : "以前のバージョン"]))) + `<h4 class="aw-h4">（練習用）サイトの表示</h4>` + kv([["価格表 prices.csv", s3Cur(r, "prices.csv") ? esc(SITE[s3Cur(r, "prices.csv").tag] || "") : "読み込めません（ファイルがありません）"], ["設定 config.json", s3Cur(r, "config.json") ? "読み込めています" : "読み込めません（404 Not Found）"]]) : "");
+  const dd = PAGES["s3:buckets"].dos; PAGES["s3:buckets"].dos = (r) => [...(r.objs ? [{ k: "s3-restore", l: "以前のバージョンを復元", form: "s3-restore", pri: true }, { k: "s3-verdel", l: "バージョンを削除", form: "s3-verdel" }] : []), ...dd(r)];
 }
 
 /* ---------- Transit Gateway ---------- */

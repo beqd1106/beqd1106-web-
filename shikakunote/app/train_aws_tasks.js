@@ -272,6 +272,8 @@ export function dbConnect(S, fn) {
   }
   return { via: "", reach: false, conns: 0, max: MAXC, ok: false, why: "接続先が見つからない" };
 }
+// S3 のバージョン：vers[0] が最新。削除マーカー（dm）が最新なら「消えて見える」
+export const s3Cur = (b, key) => { const o = (b?.objs || []).find((x) => x.key === key); const v = o?.vers[0]; return v && !v.dm ? v : null; };
 // SNS → SQS：キューのアクセスポリシーで、そのトピックからの送信（sqs:SendMessage）が許可されているか
 export function snsDelivery(S, topic) {
   return S.sns.subs.filter((s) => s.topic === topic.arn).map((s) => {
@@ -1856,6 +1858,38 @@ export const TASKS = [
         C(!!px && px.subnets.length >= 2 && px.subnets.every((id) => { const s = S.vpc.subnets.find((x) => x.id === id); return s && !isPublicSubnet(S, s); }) && px.sg === sg("proxy-sg")?.id, "プロキシがプライベートサブネット2つに置かれ、proxy-sg が付いている", "l-rs6", "プロキシをパブリックサブネットに置いたり、1つの AZ だけに置いたりしています。DB と同じく、外から見えないところに、2つ以上の AZ で置きます。", "サブネットに private-a と private-c、セキュリティグループに proxy-sg を選びます。", pT("subnets")),
         C(dbSgOk, "db-sg が、プロキシ（proxy-sg）からの 3306 を許可している", "l-rs6", "DB のセキュリティグループは、いま lambda-sg からしか受け付けていません。プロキシ経由にすると、DB に来るのはプロキシからの接続です。", "VPC → セキュリティグループ → db-sg →「インバウンドルールを編集」。タイプ MYSQL/Aurora、ソース proxy-sg を足します。", T.act("sg-inbound", "inb", "sg-inbound", sg("db-sg")?.id, "vpc:sgs", "vpc")),
         C(!!r && r.via === "proxy" && r.ok, "orders-fn がプロキシ経由で、ピーク時も接続できる", "l-rs6", `今は ${r ? (r.via === "db" ? "orders-db に直接つないでいます。" : "") + (r.why || "") : "関数がありません"}`, "Lambda → orders-fn →「データベースの接続先を変更」で orders-proxy を選びます。", T.act("fn-db", "host", "fn-db", "orders-fn", "lambda:fns", "lambda")),
+      ];
+    },
+  },
+  /* 51 --------------------------------------------------------------- */
+  {
+    id: "a51", cat: "可用性・DR", level: "実務", type: "fix",
+    practice: "バージョニングを有効にしたバケットでは、上書きしても古いバージョンが残り、削除しても「削除マーカー」が乗るだけです。誤って上書き・削除したときは、残っているバージョンから元に戻せます。戻すときに、残っている正しいバージョンまで消さないことが大切です。",
+    points: ["バージョニング：同じキーに上書きすると、新しいバージョンが増え、古いものは「以前のバージョン」として残る", "バージョンを指定せずに削除すると、削除マーカーが最新になり、消えたように見える。マーカーを削除すると元に戻る", "以前のバージョンを戻すには、そのバージョンをコピーして新しい最新にする（または、上の誤ったバージョンを削除する）", "バージョンを指定した削除は、取り消せない完全な削除", "一度有効にしたバージョニングは「停止」はできても、無効には戻せない。以前のバージョンにも料金がかかるので、ライフサイクルで期限を決める"],
+    svc: ["s3"], app: "S3", title: "S3 で上書き・削除したファイルを元に戻す",
+    symptom: "けさ 9:10 のバッチの不具合で、価格表 prices.csv が空のファイルで上書きされ、サイトの価格が全部 0 円になりました。さらに、慌てた担当者が設定ファイル config.json を削除してしまいました。バケット price-data-xyz では、バージョニングが有効です。",
+    goal: "prices.csv を、きのう（12/22 18:00）の正しい内容に戻し、config.json を復活させます。正しいバージョンは消さずに残します。",
+    req: ["prices.csv の最新が、12/22 18:00 のバージョンと同じ内容になる", "config.json が見える（削除マーカーを消す）", "12/22 18:00 の prices.csv のバージョンは、削除せずに残す", "バケットのバージョニングは有効のまま"],
+    steps: ["まず調べる：S3 → price-data-xyz の詳細で、オブジェクトとバージョンの一覧と「サイトの表示」を見る", "「以前のバージョンを復元」で、prices.csv の 12/22 18:00 のバージョンを選ぶ", "「バージョンを削除」で、config.json の削除マーカーを選んで消す", "上の「採点する」を押す"],
+    note: "price-data-xyz には prices.csv（3つのバージョン）と config.json（削除マーカーつき）があります。",
+    lessons: ["l-rs6"],
+    seed: () => {
+      const S = emptyState(); const b = addBucket(S, "price-data-xyz", { ver: true });
+      b.objs = [
+        { key: "prices.csv", vers: [{ id: "v3Xb0kEmpty", date: "12/23 09:10", size: "0 B", tag: "empty" }, { id: "v2Qp7Good", date: "12/22 18:00", size: "48.2 KB", tag: "good" }, { id: "v1Lm3Old", date: "12/21 18:00", size: "47.9 KB", tag: "old" }] },
+        { key: "config.json", vers: [{ id: "dmR8Marker", date: "12/23 09:25", size: "-", dm: true }, { id: "c1Fz2Conf", date: "12/01 10:00", size: "1.1 KB", tag: "conf" }] },
+      ];
+      return S;
+    },
+    checks: (S) => {
+      const b = S.s3.buckets.find((x) => x.name === "price-data-xyz"); const p = s3Cur(b, "prices.csv"), c = s3Cur(b, "config.json");
+      const has = (key, id) => !!(b?.objs || []).find((o) => o.key === key)?.vers.some((v) => v.id === id);
+      const bT = (form, f) => T.act(form, f, form, "price-data-xyz", "s3:buckets", "s3");
+      return [
+        C(p?.tag === "good", "prices.csv の最新が、12/22 18:00 の内容", "l-rs6", p ? `今の最新は ${p.date} のバージョン（${p.size}）です。${p.tag === "old" ? "1つ古すぎます。" : ""}` : "prices.csv が見えません。", "「以前のバージョンを復元」で、prices.csv の 12/22 18:00 のバージョンを選びます。コピーが新しい最新になります。", bT("s3-restore", "ver")),
+        C(c?.tag === "conf", "config.json が見える", "l-rs6", "config.json の最新が削除マーカーなので、消えたように見えます。中身のバージョンは、その下に残っています。", "「バージョンを削除」で、config.json の削除マーカーを選びます。マーカーを消すと、1つ前のバージョンが最新に戻ります。", bT("s3-verdel", "ver")),
+        C(has("prices.csv", "v2Qp7Good"), "12/22 18:00 の prices.csv のバージョンが残っている", "l-rs6", "正しいバージョンを、バージョンを指定して削除しました。これは取り消せない完全な削除です。", "この練習では、左の「やり直す」で最初からやり直します。", bT("s3-verdel", "ver")),
+        C(!!b?.ver, "バージョニングが有効のまま", "l-rs6", "バージョニングを停止すると、この先の上書きや削除は、元に戻せなくなります。", "「バージョニングを編集」で「有効にする」に戻します。", bT("s3-ver", "ver")),
       ];
     },
   },
