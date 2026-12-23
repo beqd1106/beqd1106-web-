@@ -48,5 +48,6 @@ export const FILL = {
   "a45": [{"iam-role": {"trust": "AWS のサービス", "svc": "EC2", "pol": ["AmazonSSMManagedInstanceCore"], "name": "app-ssm-role"}}, {"ec2-role": {"profile": "app-ssm-role"}}, null, {"sg-inbound": {"inb": [{"type": "HTTPS", "sk": "カスタム（CIDR）", "sv": "10.0.0.0/16"}]}}, null, null],
   "a46": [{"kms-users": {"users": ["app-role"]}}, null, null, null, {"kms-users": {"users": ["app-role"]}}],
   "a47": [{"r53-hc": {"name": "primary-hc", "ep": "192.0.2.10", "path": "/health"}}, {"r53-recdel": {"del": ["tokyo-primary"]}}, null, null, null],
-  "a48": [{"sqs-policy": {"topic": "order-events"}}, {"sns-sub": {"topic": "order-events", "proto": "Amazon SQS", "epq": "shipping-queue"}}, {"sqs-policy": {"topic": "order-events"}}, null, null]
+  "a48": [{"sqs-policy": {"topic": "order-events"}}, {"sns-sub": {"topic": "order-events", "proto": "Amazon SQS", "epq": "shipping-queue"}}, {"sqs-policy": {"topic": "order-events"}}, null, null],
+  "a49": [{"tgw-create": {"name": "hub-tgw"}}, {"tgwatt-create": {"tgw": "hub-tgw", "vpc": "data-vpc", "subnets": ["data-a"]}}, {"rtb-routes": {"routes": [{"dest": "10.0.0.0/8", "target": "hub-tgw"}]}}, {"rtb-routes": {"routes": [{"dest": "10.0.0.0/8", "target": "hub-tgw"}]}}, null]
 };

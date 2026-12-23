@@ -1,8 +1,8 @@
 // 操作トレーニング（AWS・SAA）— マネジメントコンソールの「配置・流れ・用語・設定項目の名前」に合わせた練習用シミュレーター。
 // AWSのロゴ・サービスアイコン画像は使わない。実在のAWSには接続せず、すべてブラウザ内の擬似状態で動く。
 // サービスの画面（一覧・詳細・作成ウィザード）は部品として共通化してあり、お題は train_aws_tasks.js に足すだけで増やせる。
-import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn, naclOf, naclDecide, aclRule, kmsReadLog, hcOk, dnsAnswer, snsDelivery } from "./train_aws_tasks.js?v=7";
-import { FILL } from "./train_aws_fill.js?v=3";
+import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn, naclOf, naclDecide, aclRule, kmsReadLog, hcOk, dnsAnswer, snsDelivery, vpcReach } from "./train_aws_tasks.js?v=8";
+import { FILL } from "./train_aws_fill.js?v=4";
 import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml, oopsHtml } from "./train_nav.js?v=6";
 import { createHistory, isMac, bindKeys } from "./train_keys.js?v=3";
 // 意図しない操作の「戻る」案内（本物のコンソールに「元に戻す」はない。練習では戻せるようにする）
@@ -23,7 +23,7 @@ const IC = {
    ===================================================================== */
 const SVCS = {
   iam: { name: "IAM", desc: "アクセス管理（ユーザー・ロール・ポリシー）", global: true, nav: [["アクセス管理", [["roles", "ロール"], ["policies", "ポリシー"], ["cpols", "カスタマー管理ポリシー"], ["-", "ユーザーグループ"], ["-", "ユーザー"]]]] },
-  vpc: { name: "VPC", desc: "仮想ネットワーク", nav: [["仮想プライベートクラウド", [["vpcs", "お使いの VPC"], ["subnets", "サブネット"], ["rtbs", "ルートテーブル"], ["igws", "インターネットゲートウェイ"], ["eips", "Elastic IP"], ["nats", "NAT ゲートウェイ"], ["endpoints", "エンドポイント"], ["peerings", "ピアリング接続"]]], ["セキュリティ", [["nacls", "ネットワーク ACL"], ["sgs", "セキュリティグループ"]]]] },
+  vpc: { name: "VPC", desc: "仮想ネットワーク", nav: [["仮想プライベートクラウド", [["vpcs", "お使いの VPC"], ["subnets", "サブネット"], ["rtbs", "ルートテーブル"], ["igws", "インターネットゲートウェイ"], ["eips", "Elastic IP"], ["nats", "NAT ゲートウェイ"], ["endpoints", "エンドポイント"], ["peerings", "ピアリング接続"]]], ["Transit Gateway", [["tgws", "Transit Gateway"], ["tgwatts", "Transit Gateway アタッチメント"]]], ["セキュリティ", [["nacls", "ネットワーク ACL"], ["sgs", "セキュリティグループ"]]]] },
   ec2: { name: "EC2", desc: "仮想サーバー・ロードバランサー・Auto Scaling", nav: [["インスタンス", [["instances", "インスタンス"], ["lts", "起動テンプレート"]]], ["ロードバランシング", [["lbs", "ロードバランサー"], ["tgs", "ターゲットグループ"]]], ["Auto Scaling", [["asgs", "Auto Scaling グループ"]]], ["Elastic Block Store", [["vols", "ボリューム"], ["snaps", "スナップショット"]]]] },
   s3: { name: "S3", desc: "オブジェクトストレージ", global: true, nav: [["", [["buckets", "汎用バケット"], ["-", "アクセスポイント"]]]] },
   rds: { name: "RDS", desc: "マネージドなリレーショナルデータベース", nav: [["", [["dbs", "データベース"], ["groups", "サブネットグループ"], ["-", "スナップショット"]]]] },
@@ -45,7 +45,7 @@ const SVCS = {
   ecache: { name: "ElastiCache", desc: "インメモリキャッシュ（Valkey・Redis OSS・Memcached）", nav: [["", [["clusters", "キャッシュ"], ["-", "サブネットグループ"]]]] },
   trail: { name: "CloudTrail", desc: "API 操作の記録（監査ログ）", nav: [["", [["trails", "証跡"], ["-", "イベント履歴"]]]] },
 };
-const KEYWORDS = { iam: "iam ロール ポリシー 権限", vpc: "vpc サブネット ネットワーク nat ゲートウェイ セキュリティグループ ルート acl nacl ネットワークacl エンドポイント", ec2: "ec2 インスタンス サーバー ロードバランサー alb elb auto scaling 起動テンプレート", s3: "s3 バケット ストレージ", rds: "rds データベース db mysql", cw: "cloudwatch アラーム 監視 メトリクス", sns: "sns 通知 トピック メール", budgets: "budgets 予算 請求 billing コスト", lambda: "lambda 関数 サーバーレス", apigw: "api gateway api エーピーアイ", ddb: "dynamodb テーブル nosql", sqs: "sqs キュー メッセージ デッドレター", kms: "kms 暗号 キー", backup: "backup バックアップ ボールト", efs: "efs ファイル 共有 nfs", r53: "route53 route 53 dns ドメイン ヘルスチェック", cf: "cloudfront cdn 配信 oac", orgs: "organizations scp アカウント 組織", secrets: "secrets manager シークレット パスワード ローテーション 認証情報", waf: "waf shield web acl ファイアウォール sql インジェクション レート", ecache: "elasticache キャッシュ valkey redis memcached", trail: "cloudtrail 証跡 監査 ログ" };
+const KEYWORDS = { iam: "iam ロール ポリシー 権限", vpc: "vpc サブネット ネットワーク nat ゲートウェイ セキュリティグループ ルート acl nacl ネットワークacl エンドポイント transit gateway tgw トランジット ハブ", ec2: "ec2 インスタンス サーバー ロードバランサー alb elb auto scaling 起動テンプレート", s3: "s3 バケット ストレージ", rds: "rds データベース db mysql", cw: "cloudwatch アラーム 監視 メトリクス", sns: "sns 通知 トピック メール", budgets: "budgets 予算 請求 billing コスト", lambda: "lambda 関数 サーバーレス", apigw: "api gateway api エーピーアイ", ddb: "dynamodb テーブル nosql", sqs: "sqs キュー メッセージ デッドレター", kms: "kms 暗号 キー", backup: "backup バックアップ ボールト", efs: "efs ファイル 共有 nfs", r53: "route53 route 53 dns ドメイン ヘルスチェック", cf: "cloudfront cdn 配信 oac", orgs: "organizations scp アカウント 組織", secrets: "secrets manager シークレット パスワード ローテーション 認証情報", waf: "waf shield web acl ファイアウォール sql インジェクション レート", ecache: "elasticache キャッシュ valkey redis memcached", trail: "cloudtrail 証跡 監査 ログ" };
 
 const POLICIES = [
   ["AdministratorAccess", "AWS 管理 - ジョブ機能", "すべてのサービスのすべての操作を許可"],
@@ -91,8 +91,8 @@ function toast(msg) { const t = root.querySelector("#aw-toast"); if (!t) return;
 const badge = (text, kind = "ok") => `<span class="aw-st aw-st-${kind}">${ico(kind === "ok" ? IC.ok : kind === "ng" ? IC.ng : "M12 12h.01", 13)}${esc(text)}</span>`;
 const kv = (rows) => `<dl class="aw-kv">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v === "" || v == null ? "-" : v}</dd></div>`).join("")}</dl>`;
 const mini = (head, rows, empty = "ありません") => `<div class="aw-tw"><table class="aw-tbl aw-mini"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="aw-empty">${esc(empty)}</td></tr>`}</tbody></table></div>`;
-const routeStatus = (rt, r) => r.target === "local" || S.vpc.igws.some((g) => g.id === r.target && g.vpc === rt.vpc) || S.vpc.nats.some((n) => n.id === r.target) || S.vpc.endpoints.some((e) => e.id === r.target) || S.vpc.peerings.some((p) => p.id === r.target && p.status === "active") ? badge("アクティブ") : badge("ブラックホール", "ng");
-const tgtLabel = (t) => { if (t === "local") return "local"; const g = S.vpc.igws.find((x) => x.id === t); if (g) return `${t}${g.name ? `（${esc(g.name)}）` : ""}`; const n = S.vpc.nats.find((x) => x.id === t); if (n) return `${t}${n.name ? `（${esc(n.name)}）` : ""}`; const ep = S.vpc.endpoints.find((x) => x.id === t); if (ep) return `${t}（VPC エンドポイント）`; const pc = S.vpc.peerings.find((x) => x.id === t); if (pc) return `${t}（ピアリング接続${pc.name ? ` ${esc(pc.name)}` : ""}）`; return `${esc(t)}（削除済み）`; };
+const routeStatus = (rt, r) => r.target === "local" || S.vpc.igws.some((g) => g.id === r.target && g.vpc === rt.vpc) || S.vpc.nats.some((n) => n.id === r.target) || S.vpc.endpoints.some((e) => e.id === r.target) || S.vpc.peerings.some((p) => p.id === r.target && p.status === "active") || (S.vpc.tgwAtts || []).some((a) => a.tgw === r.target && a.vpc === rt.vpc) ? badge("アクティブ") : badge("ブラックホール", "ng");
+const tgtLabel = (t) => { if (t === "local") return "local"; const g = S.vpc.igws.find((x) => x.id === t); if (g) return `${t}${g.name ? `（${esc(g.name)}）` : ""}`; const n = S.vpc.nats.find((x) => x.id === t); if (n) return `${t}${n.name ? `（${esc(n.name)}）` : ""}`; const ep = S.vpc.endpoints.find((x) => x.id === t); if (ep) return `${t}（VPC エンドポイント）`; const tg = (S.vpc.tgws || []).find((x) => x.id === t); if (tg) return `${t}（Transit Gateway${tg.name ? ` ${esc(tg.name)}` : ""}）`; const pc = S.vpc.peerings.find((x) => x.id === t); if (pc) return `${t}（ピアリング接続${pc.name ? ` ${esc(pc.name)}` : ""}）`; return `${esc(t)}（削除済み）`; };
 const princLabel = (p) => (p === "*" ? "*（全員・パブリック）" : p.startsWith("role:") ? `arn:aws:iam::${ACCOUNT}:role/${p.slice(5)}` : p.startsWith("cf:") ? `CloudFront ディストリビューション ${p.slice(3)}${S.cf.dists.some((d) => d.id === p.slice(3)) ? "" : "（存在しません）"}` : p);
 const kmsAlias = (id) => S.kms.keys.find((k) => k.id === id)?.alias || id;
 const srcLabel = (src) => src.kind === "sg" ? (src.v === "self" ? "このセキュリティグループ自身" : `${esc(src.v)}（${esc(sgOf(src.v)?.name || "?")}）`) : esc(ruleCidr(src));
@@ -458,7 +458,7 @@ const FORMS = {
     steps: [{ t: "ルート", fields: [{ k: "routes", l: "ルート", t: "grid", add: "ルートを追加", blank: () => ({ dest: "", target: "" }), fixed: (row) => row.target === "local" || row.target.startsWith("vpce-"),
       cols: [
         { k: "dest", l: "送信先", t: (row) => (row.target === "local" || row.target.startsWith("vpce-") ? "ro" : "text"), ph: "例：0.0.0.0/0", ro: (row) => row.dest },
-        { k: "target", l: "ターゲット", t: (row) => (row.target === "local" || row.target.startsWith("vpce-") ? "ro" : "sel"), ro: (row) => row.target, opts: (row, v, ctx) => [["", "（ターゲットを選択）"], ...S.vpc.igws.filter((g) => g.vpc === ctx.vpc).map((g) => [g.id, `インターネットゲートウェイ ${g.id}${g.name ? `（${g.name}）` : ""}`]), ...S.vpc.nats.filter((n) => n.vpc === ctx.vpc).map((n) => [n.id, `NAT ゲートウェイ ${n.id}${n.name ? `（${n.name}）` : ""}`]), ...S.vpc.peerings.filter((p) => p.req === ctx.vpc || p.acc === ctx.vpc).map((p) => [p.id, `ピアリング接続 ${p.id}${p.name ? `（${p.name}）` : ""}`]), ...(row.target && !S.vpc.igws.some((g) => g.id === row.target) && !S.vpc.nats.some((n) => n.id === row.target) && !S.vpc.peerings.some((p) => p.id === row.target) ? [[row.target, `${row.target}（削除済み・ブラックホール）`]] : [])] },
+        { k: "target", l: "ターゲット", t: (row) => (row.target === "local" || row.target.startsWith("vpce-") ? "ro" : "sel"), ro: (row) => row.target, opts: (row, v, ctx) => [["", "（ターゲットを選択）"], ...S.vpc.igws.filter((g) => g.vpc === ctx.vpc).map((g) => [g.id, `インターネットゲートウェイ ${g.id}${g.name ? `（${g.name}）` : ""}`]), ...S.vpc.nats.filter((n) => n.vpc === ctx.vpc).map((n) => [n.id, `NAT ゲートウェイ ${n.id}${n.name ? `（${n.name}）` : ""}`]), ...S.vpc.peerings.filter((p) => p.req === ctx.vpc || p.acc === ctx.vpc).map((p) => [p.id, `ピアリング接続 ${p.id}${p.name ? `（${p.name}）` : ""}`]), ...(S.vpc.tgws || []).filter((g) => g.r === S.region).map((g) => [g.id, `Transit Gateway ${g.id}${g.name ? `（${g.name}）` : ""}`]), ...(row.target && !S.vpc.igws.some((g) => g.id === row.target) && !S.vpc.nats.some((n) => n.id === row.target) && !S.vpc.peerings.some((p) => p.id === row.target) && !(S.vpc.tgws || []).some((g) => g.id === row.target) ? [[row.target, `${row.target}（削除済み・ブラックホール）`]] : [])] },
       ],
       v: (rows) => { const seen = new Set(); for (const r of rows) { if (r.target.startsWith("vpce-")) continue; if (!parseCidr(r.dest)) return `送信先「${r.dest || "（空）"}」の CIDR が正しくありません（例：0.0.0.0/0）。`; if (seen.has(r.dest.trim())) return `送信先 ${r.dest} が重複しています。`; seen.add(r.dest.trim()); if (!r.target) return "ターゲットを選んでください。"; } return ""; } }] }],
     done: (v, ctx) => { ctx.routes = v.routes.map((r) => ({ dest: r.dest.trim(), target: r.target })); return "ルートを保存しました"; } },
@@ -1166,6 +1166,43 @@ Object.assign(FORMS, {
   const sDel = PAGES["vpc:subnets"].del; PAGES["vpc:subnets"].del = (r) => { const e = sDel(r); if (!e) S.vpc.nacls.forEach((a) => (a.assoc = a.assoc.filter((x) => x !== r.id))); return e; };
   const vDel = PAGES["vpc:vpcs"].del; PAGES["vpc:vpcs"].del = (r) => { const e = vDel(r); if (!e) S.vpc.nacls = S.vpc.nacls.filter((a) => a.vpc !== r.id); return e; };
 }
+
+/* ---------- Transit Gateway ---------- */
+Object.assign(PAGES, {
+  "vpc:tgws": { t: "Transit Gateway", rows: () => reg(S.vpc.tgws || []), id: (r) => r.id,
+    cols: [["Name", (r) => `<b>${esc(r.name || "-")}</b>`], ["Transit Gateway ID", (r) => esc(r.id)], ["状態", () => badge("Available")], ["アタッチメント", (r) => `${S.vpc.tgwAtts.filter((a) => a.tgw === r.id).length} 件`]],
+    create: ["Transit Gateway を作成", "tgw-create"],
+    detail: (r) => { const atts = S.vpc.tgwAtts.filter((a) => a.tgw === r.id); const subs = atts.map((a) => subOf(a.subnets[0])).filter(Boolean);
+      const pairs = []; for (let i = 0; i < subs.length; i++) for (let j = i + 1; j < subs.length; j++) pairs.push([subs[i], subs[j]]);
+      return kv([["Transit Gateway ID", esc(r.id)], ["説明", esc(r.desc)], ["デフォルトルートテーブルとの関連付け・伝播", "有効（アタッチした VPC の CIDR は、Transit Gateway のルートテーブルに自動で入ります）"]]) +
+        `<h4 class="aw-h4">アタッチメント</h4>` + mini(["アタッチメント ID", "VPC", "サブネット"], atts.map((a) => [esc(a.id), esc(nm(vpcOf(a.vpc))), esc(a.subnets.map((x) => subOf(x)?.name || x).join(", "))])) +
+        (pairs.length ? `<h4 class="aw-h4">（練習用）VPC 間の到達テスト（各 VPC の最初のアタッチメントのサブネットどうし）</h4>` + mini(["2つのサブネット", "行き", "帰り"], pairs.map(([a, b]) => { const x = vpcReach(S, a, b); const lab = (h) => (h.ok ? badge(`届く（${h.via}）`) : badge("届かない", "ng") + ` ${esc(h.why)}`); return [`${esc(a.name)} ⇄ ${esc(b.name)}`, lab(x.f), lab(x.k)]; })) : ""); },
+    dos: () => [{ k: "delete", l: "Transit Gateway を削除", del: true }],
+    del: (r) => { if (S.vpc.tgwAtts.some((a) => a.tgw === r.id)) return "アタッチメントがあるため削除できません。先にアタッチメントを削除します。"; S.vpc.tgws = S.vpc.tgws.filter((x) => x !== r); } },
+  "vpc:tgwatts": { t: "Transit Gateway アタッチメント", rows: () => reg(S.vpc.tgwAtts || []), id: (r) => r.id,
+    cols: [["アタッチメント ID", (r) => `<b>${esc(r.id)}</b>`], ["Transit Gateway", (r) => esc((S.vpc.tgws || []).find((g) => g.id === r.tgw)?.name || r.tgw)], ["リソースタイプ", () => "VPC"], ["VPC", (r) => esc(nm(vpcOf(r.vpc)))], ["状態", () => badge("Available")]],
+    create: ["Transit Gateway アタッチメントを作成", "tgwatt-create"],
+    detail: (r) => kv([["アタッチメント ID", esc(r.id)], ["Transit Gateway", esc(r.tgw)], ["VPC", esc(nm(vpcOf(r.vpc)))], ["サブネット", esc(r.subnets.map((x) => nm(subOf(x))).join(", "))]]),
+    dos: () => [{ k: "delete", l: "アタッチメントを削除", del: true }],
+    del: (r) => { S.vpc.tgwAtts = S.vpc.tgwAtts.filter((x) => x !== r); } },
+});
+Object.assign(FORMS, {
+  "tgw-create": { svc: "vpc", page: "vpc:tgws", title: "Transit Gateway を作成", submit: "Transit Gateway を作成",
+    steps: [{ t: "詳細", fields: [
+      { k: "name", l: "名前タグ", t: "text", def: "", ph: "例：hub-tgw" },
+      { k: "desc", l: "説明", t: "text", def: "", ph: "例：社内 VPC のハブ" },
+      { k: "note", t: "info", html: () => "デフォルトルートテーブルへの関連付けと伝播は「有効」のままにします。アタッチした VPC どうしが、Transit Gateway の中で経路を自動で知るようになります。" },
+    ] }],
+    done: (v) => { S.vpc.tgws.push({ id: newId("tgw"), name: v.name.trim(), desc: v.desc.trim(), r: S.region }); return "Transit Gateway を作成しました"; } },
+  "tgwatt-create": { svc: "vpc", page: "vpc:tgwatts", title: "Transit Gateway アタッチメントを作成", submit: "Transit Gateway アタッチメントを作成",
+    steps: [{ t: "詳細", fields: [
+      { k: "tgw", l: "Transit Gateway ID", t: "sel", req: true, def: "", opts: () => [["", "（選択）"], ...reg(S.vpc.tgws).map((g) => [g.id, `${g.id}${g.name ? `（${g.name}）` : ""}`])] },
+      { k: "type", l: "アタッチメントタイプ", t: "radio", def: "vpc", opts: () => [["vpc", "VPC"], ["vpn", "VPN（この練習では使いません）"], ["peering", "ピアリング接続（別リージョンの Transit Gateway）"]] },
+      { k: "vpc", l: "VPC ID", t: "sel", req: true, def: "", show: (v) => v.type === "vpc", opts: () => [["", "（VPC を選択）"], ...vpcOpts()], v: (x, v) => (S.vpc.tgwAtts.some((a) => a.tgw === v.tgw && a.vpc === x) ? "この VPC は、すでにこの Transit Gateway にアタッチされています。" : "") },
+      { k: "subnets", l: "サブネット ID", t: "multi", req: true, def: [], show: (v) => v.type === "vpc", d: "AZ ごとに1つのサブネットを選びます。選んだ AZ のサブネットから Transit Gateway に届きます。", opts: (v) => S.vpc.subnets.filter((x) => x.vpc === v.vpc).map((x) => [x.id, `${x.az} | ${nm(x)}`, x.cidr]) },
+    ] }],
+    done: (v) => { if (v.type !== "vpc") return "この練習では VPC アタッチメントだけを扱います。"; S.vpc.tgwAtts.push({ id: newId("tgw-attach"), tgw: v.tgw, vpc: v.vpc, subnets: v.subnets, r: S.region }); return "アタッチメントを作成しました"; } },
+});
 
 function openForm(id, ctx = null) {
   const form = FORMS[id]; const vals = {};

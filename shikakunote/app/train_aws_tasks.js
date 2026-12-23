@@ -35,7 +35,7 @@ export function emptyState() {
   return {
     region: TOKYO,
     iam: { roles: [], pols: [] },
-    vpc: { vpcs: [], subnets: [], igws: [], rtbs: [], nats: [], eips: [], sgs: [], endpoints: [], peerings: [], nacls: [] },
+    vpc: { vpcs: [], subnets: [], igws: [], rtbs: [], nats: [], eips: [], sgs: [], endpoints: [], peerings: [], nacls: [], tgws: [], tgwAtts: [] },
     s3: { buckets: [] },
     ec2: { lts: [], instances: [], tgs: [], lbs: [], asgs: [], snaps: [], vols: [] },
     rds: { dbs: [], groups: [] },
@@ -243,6 +243,18 @@ export function dnsAnswer(S, zone, name, type = "A") {
   if (sec) return { rec: sec, why: "プライマリのヘルスチェックが異常なので、セカンダリを返す" };
   return { rec: pri, why: "セカンダリがないので、異常でもプライマリを返す" };
 }
+// Transit Gateway：送信元サブネットのルートテーブルで、相手の CIDR に一番具体的に当たる経路をたどる
+// （ピアリング接続なら、その2つの VPC の間だけ。Transit Gateway なら、両方の VPC がアタッチされていれば届く）
+export function vpcHop(S, from, to) {
+  const rt = effRtb(S, from); if (!rt) return { ok: false, via: "", why: "ルートテーブルがありません" };
+  const hits = rt.routes.filter((r) => parseCidr(r.dest) && cidrContains(r.dest, to.cidr)).sort((a, b) => parseCidr(b.dest).n - parseCidr(a.dest).n);
+  const r = hits[0]; if (!r) return { ok: false, via: "", why: `${to.cidr} 宛ての経路がない` };
+  if (r.target === "local") return { ok: from.vpc === to.vpc, via: "local", why: "" };
+  if (r.target.startsWith("pcx-")) { const p = S.vpc.peerings.find((x) => x.id === r.target); const ok = !!p && p.status === "active" && [p.req, p.acc].includes(from.vpc) && [p.req, p.acc].includes(to.vpc); return { ok, via: r.target, why: ok ? "" : "ピアリング接続は、つないだ2つの VPC の間でしか通れない（ほかの VPC へは中継しない）" }; }
+  if (r.target.startsWith("tgw-")) { const att = (v) => (S.vpc.tgwAtts || []).some((a) => a.tgw === r.target && a.vpc === v && a.subnets.length); const ok = att(from.vpc) && att(to.vpc); return { ok, via: r.target, why: ok ? "" : `${att(from.vpc) ? "相手" : "送信元"}の VPC が Transit Gateway にアタッチされていない` }; }
+  return { ok: false, via: r.target, why: "この経路では届かない" };
+}
+export const vpcReach = (S, a, b) => { const f = vpcHop(S, a, b), k = vpcHop(S, b, a); return { ok: f.ok && k.ok, f, k }; };
 // SNS → SQS：キューのアクセスポリシーで、そのトピックからの送信（sqs:SendMessage）が許可されているか
 export function snsDelivery(S, topic) {
   return S.sns.subs.filter((s) => s.topic === topic.arn).map((s) => {
@@ -1751,6 +1763,43 @@ export const TASKS = [
         C(got("shipping-queue"), "shipping-queue に届く", "l-rs1", "サブスクリプションを作っても、キュー側のアクセスポリシーで許可しないと届きません。", "SQS → shipping-queue →「アクセスポリシーを編集」で order-events を選びます。", qT("shipping-queue")),
         C(got("inventory-queue"), "inventory-queue にも届いたまま", "l-rs1", "在庫のキューに届かなくなっています。許可やサブスクリプションを消していないか確かめます。", "inventory-queue のサブスクリプションと許可は、そのままにします。", qT("inventory-queue")),
         C(!star, "「すべての送信元」を許可したキューがない", "l-rs1", "すべての送信元を許可すると、ほかのアカウントやサービスからも、誰でもキューに書き込めます。許可は order-events に絞ります。", "アクセスポリシーを編集で「許可をすべて消す」を選び、order-events だけを許可し直します。", star ? qT(star.name) : []),
+      ];
+    },
+  },
+  /* 49 --------------------------------------------------------------- */
+  {
+    id: "a49", cat: "ネットワーク", level: "試験", type: "build",
+    practice: "VPC が増えると、ピアリング接続を全部の組み合わせで張るのは大変です（3つで3本、10個で45本）。しかもピアリングは推移しないので、A–B と B–C をつないでも A から C へは届きません。Transit Gateway をハブにすると、各 VPC をアタッチして、ルートを1本向けるだけで全部がつながります。",
+    points: ["VPC ピアリングは1対1。推移しない（A–B・B–C があっても A→C は通れない）", "Transit Gateway はリージョンのハブ。VPC・VPN・Direct Connect をアタッチして中継する", "アタッチメントは、VPC の中のサブネット（AZ ごとに1つ）に置く", "各 VPC のルートテーブルに「相手の CIDR → tgw-…」の経路が要る（10.0.0.0/8 のようにまとめてもよい）", "CIDR が重なる VPC どうしはつなげない。最初にアドレスの計画をする"],
+    svc: ["vpc"], app: "VPC", title: "Transit Gateway で3つの VPC をつなぐ",
+    symptom: "app-vpc と shared-vpc はピアリング接続でつながっています。新しく data-vpc ができ、app-vpc と shared-vpc の両方から使いたいと言われました。「shared-vpc とピアリングしておけば、app-vpc からも届くはず」と言う人がいますが、届きません。",
+    goal: "Transit Gateway を作り、3つの VPC をすべてアタッチして、どの2つの間でも通信できるようにします。",
+    req: ["Transit Gateway hub-tgw を作る", "app-vpc（private-a）・shared-vpc（shared-a）・data-vpc（data-a）の3つをアタッチする", "3つのサブネットのルートテーブルに、ほかの VPC 宛ての経路を Transit Gateway に向けて入れる（10.0.0.0/8 → hub-tgw でもよい）", "Transit Gateway の詳細の「VPC 間の到達テスト」で、3組すべてが往復できる"],
+    steps: ["VPC → Transit Gateway →「Transit Gateway を作成」", "「Transit Gateway アタッチメント」→「作成」で、VPC ごとにアタッチメントを作る（サブネットを選ぶ）", "ルートテーブル private-rt・shared-rt・data-rt の「ルートを編集」で、10.0.0.0/8 → hub-tgw を足す", "到達テストを確かめて、上の「採点する」を押す"],
+    note: "app-vpc（10.0.0.0/16）、shared-vpc（10.1.0.0/16）、data-vpc（10.2.0.0/16）があります。app-vpc と shared-vpc は、ピアリング接続 app-to-shared（10.1.0.0/16 と 10.0.0.0/16 の経路あり）でつながっています。",
+    lessons: ["l-pf5", "l-sc3"],
+    seed: () => {
+      const S = emptyState(); const { v } = baseNet(S, { nat: true });
+      const sv = addVpc(S, { id: "vpc-0shared001", name: "shared-vpc", cidr: "10.1.0.0/16" }); const sa = sub(S, sv, "shared-a", "ap-northeast-1a", "10.1.1.0/24");
+      const dv = addVpc(S, { id: "vpc-0data0001", name: "data-vpc", cidr: "10.2.0.0/16" }); const da = sub(S, dv, "data-a", "ap-northeast-1a", "10.2.1.0/24");
+      S.vpc.peerings.push({ id: "pcx-0app0shrd", name: "app-to-shared", req: v.id, acc: sv.id, status: "active", r: TOKYO });
+      S.vpc.rtbs.find((t) => t.name === "private-rt").routes.push({ dest: "10.1.0.0/16", target: "pcx-0app0shrd" });
+      S.vpc.rtbs.push({ id: "rtb-0shared01", name: "shared-rt", vpc: sv.id, main: false, routes: [{ dest: sv.cidr, target: "local" }, { dest: "10.0.0.0/16", target: "pcx-0app0shrd" }], assoc: [sa.id], r: TOKYO });
+      S.vpc.rtbs.push({ id: "rtb-0data0001", name: "data-rt", vpc: dv.id, main: false, routes: [{ dest: dv.cidr, target: "local" }], assoc: [da.id], r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const sn = (n) => byName(S.vpc.subnets, n); const A = sn("private-a"), B = sn("shared-a"), D = sn("data-a");
+      const tgw = (S.vpc.tgws || [])[0]; const att = (vn) => { const v = S.vpc.vpcs.find((x) => x.name === vn); return !!tgw && !!v && S.vpc.tgwAtts.some((a) => a.tgw === tgw.id && a.vpc === v.id && a.subnets.length); };
+      const R = (a, b) => !!a && !!b && vpcReach(S, a, b).ok; const rt = (n) => S.vpc.rtbs.find((t) => t.name === n);
+      const rT = (n) => T.act("rtb-routes", "routes", "rtb-routes", rt(n)?.id, "vpc:rtbs", "vpc");
+      const firstMissing = ["app-vpc", "shared-vpc", "data-vpc"].find((n) => !att(n));
+      return [
+        C(!!tgw, "Transit Gateway がある", "l-pf5", "まだ Transit Gateway がありません。ピアリングを増やすより、ハブを1つ置くほうが、VPC が増えても管理が楽です。", "VPC → Transit Gateway →「Transit Gateway を作成」。名前 hub-tgw。", T.form("tgw-create", "name", "tgw-create", "vpc:tgws", "vpc")),
+        C(!firstMissing, "3つの VPC がすべてアタッチされている", "l-pf5", `${firstMissing || ""} がまだアタッチされていません。アタッチメントがない VPC には、Transit Gateway から届きません。`, "「Transit Gateway アタッチメント」→「作成」で、VPC とサブネットを選びます。", T.form("tgwatt-create", "vpc", "tgwatt-create", "vpc:tgwatts", "vpc")),
+        C(R(A, D), "app-vpc（private-a）と data-vpc（data-a）が往復できる", "l-pf5", `今は ${A && D ? (vpcReach(S, A, D).f.why || vpcReach(S, A, D).k.why) : "サブネットがありません"}。両方のルートテーブルに、相手の CIDR を Transit Gateway に向ける経路が要ります。`, "private-rt と data-rt に、10.0.0.0/8 → hub-tgw（または相手の /16）を足します。", rT(vpcReach(S, A, D).f.ok ? "data-rt" : "private-rt")),
+        C(R(B, D), "shared-vpc（shared-a）と data-vpc（data-a）が往復できる", "l-pf5", `今は ${B && D ? (vpcReach(S, B, D).f.why || vpcReach(S, B, D).k.why) : "サブネットがありません"}。`, "shared-rt と data-rt に、Transit Gateway への経路を足します。", rT(vpcReach(S, B, D).f.ok ? "data-rt" : "shared-rt")),
+        C(R(A, B), "app-vpc と shared-vpc も往復できる（つながったまま）", "l-pf5", "今までつながっていた app-vpc と shared-vpc が、通れなくなっています。ピアリングの経路を消したなら、Transit Gateway の経路を入れます。", "private-rt と shared-rt の経路を見直します。", rT("private-rt")),
       ];
     },
   },
