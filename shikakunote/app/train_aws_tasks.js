@@ -38,7 +38,7 @@ export function emptyState() {
     vpc: { vpcs: [], subnets: [], igws: [], rtbs: [], nats: [], eips: [], sgs: [], endpoints: [], peerings: [], nacls: [], tgws: [], tgwAtts: [] },
     s3: { buckets: [] },
     ec2: { lts: [], instances: [], tgs: [], lbs: [], asgs: [], snaps: [], vols: [] },
-    rds: { dbs: [], groups: [] },
+    rds: { dbs: [], groups: [], proxies: [] },
     sns: { topics: [], subs: [] },
     cw: { alarms: [] },
     lambda: { fns: [] },
@@ -255,6 +255,23 @@ export function vpcHop(S, from, to) {
   return { ok: false, via: r.target, why: "この経路では届かない" };
 }
 export const vpcReach = (S, a, b) => { const f = vpcHop(S, a, b), k = vpcHop(S, b, a); return { ok: f.ok && k.ok, f, k }; };
+// RDS Proxy：Lambda の同時実行が増えると、接続の数が DB の上限を超える。プロキシが接続をまとめて使い回す
+const sgLets = (S, sgId, port, src) => { const g = S.vpc.sgs.find((x) => x.id === sgId); if (!g) return false; return g.inb.some((r) => (r.type === "すべてのトラフィック" || String(r.port) === String(port)) && ((r.src.kind === "sg" && r.src.v === src.sg) || (r.src.kind === "cidr" && src.cidrs.length && src.cidrs.every((c) => cidrContains(r.src.v, c))) || r.src.kind === "Anywhere-IPv4" || r.src.kind === "any")); };
+export function dbConnect(S, fn) {
+  const MAXC = 600, peak = fn.peak || 0; const tgt = fn.dbHost || "";
+  const cidrsOf = (ids) => ids.map((id) => S.vpc.subnets.find((x) => x.id === id)?.cidr).filter(Boolean);
+  const db = S.rds.dbs.find((d) => d.id === tgt); const px = (S.rds.proxies || []).find((x) => x.name === tgt);
+  if (db) { const reach = sgLets(S, db.sg, 3306, { sg: fn.sg, cidrs: cidrsOf(fn.subnets) }); return { via: "db", reach, conns: peak, max: MAXC, ok: reach && peak <= MAXC, why: !reach ? "DB のセキュリティグループが、関数からの 3306 を許可していない" : peak > MAXC ? `ピーク時の接続 ${peak} 本が、DB の上限 ${MAXC} 本を超える（Too many connections）` : "" }; }
+  if (px) {
+    const pdb = S.rds.dbs.find((d) => d.id === px.db); const sec = S.secrets.items.find((x) => x.name === px.secret); const role = S.iam.roles.find((r) => r.name === px.role);
+    const toPx = sgLets(S, px.sg, 3306, { sg: fn.sg, cidrs: cidrsOf(fn.subnets) }); const toDb = !!pdb && sgLets(S, pdb.sg, 3306, { sg: px.sg, cidrs: cidrsOf(px.subnets) });
+    const auth = !!sec && sec.db === px.db && !!role && role.trust.kind === "service" && role.trust.svc === "RDS" && role.policies.includes("SecretsManagerReadWrite");
+    const pool = Math.round(MAXC * (Number(px.maxPct) || 100) / 100);
+    const why = !toPx ? "プロキシのセキュリティグループが、関数からの 3306 を許可していない" : !toDb ? "DB のセキュリティグループが、プロキシからの 3306 を許可していない" : !auth ? "プロキシが DB のパスワード（シークレット）を読めない" : "";
+    return { via: "proxy", reach: toPx && toDb && auth, conns: Math.min(peak, pool), max: MAXC, ok: !why, why };
+  }
+  return { via: "", reach: false, conns: 0, max: MAXC, ok: false, why: "接続先が見つからない" };
+}
 // SNS → SQS：キューのアクセスポリシーで、そのトピックからの送信（sqs:SendMessage）が許可されているか
 export function snsDelivery(S, topic) {
   return S.sns.subs.filter((s) => s.topic === topic.arn).map((s) => {
@@ -1800,6 +1817,45 @@ export const TASKS = [
         C(R(A, D), "app-vpc（private-a）と data-vpc（data-a）が往復できる", "l-pf5", `今は ${A && D ? (vpcReach(S, A, D).f.why || vpcReach(S, A, D).k.why) : "サブネットがありません"}。両方のルートテーブルに、相手の CIDR を Transit Gateway に向ける経路が要ります。`, "private-rt と data-rt に、10.0.0.0/8 → hub-tgw（または相手の /16）を足します。", rT(vpcReach(S, A, D).f.ok ? "data-rt" : "private-rt")),
         C(R(B, D), "shared-vpc（shared-a）と data-vpc（data-a）が往復できる", "l-pf5", `今は ${B && D ? (vpcReach(S, B, D).f.why || vpcReach(S, B, D).k.why) : "サブネットがありません"}。`, "shared-rt と data-rt に、Transit Gateway への経路を足します。", rT(vpcReach(S, B, D).f.ok ? "data-rt" : "shared-rt")),
         C(R(A, B), "app-vpc と shared-vpc も往復できる（つながったまま）", "l-pf5", "今までつながっていた app-vpc と shared-vpc が、通れなくなっています。ピアリングの経路を消したなら、Transit Gateway の経路を入れます。", "private-rt と shared-rt の経路を見直します。", rT("private-rt")),
+      ];
+    },
+  },
+  /* 50 --------------------------------------------------------------- */
+  {
+    id: "a50", cat: "データベース", level: "試験", type: "fix",
+    practice: "Lambda は呼び出しごとに実行環境が増え、それぞれが DB に接続を張ります。セール時に同時実行が跳ね上がると、接続の数が RDS の上限を超えて「Too many connections」になります。RDS Proxy を間に置くと、接続をまとめて使い回し（コネクションプーリング）、DB への接続の数を一定に保てます。",
+    points: ["RDS Proxy：アプリと RDS の間で接続をプールして使い回す。Lambda のように接続が急に増える使い方に向く", "プロキシは DB の認証情報を Secrets Manager から読む。そのための IAM ロール（RDS が引き受ける）が要る", "プロキシはプライベートサブネットに置き、セキュリティグループで「関数 → プロキシ」「プロキシ → DB」の両方を許可する", "フェイルオーバーのとき、プロキシが接続を保つので、切り替えが速くなる", "DB を大きくする（スケールアップ）だけでは、接続の急増の根本的な対策にならない"],
+    svc: ["rds", "lambda"], app: "RDS", title: "Lambda から RDS への接続があふれる（RDS Proxy）",
+    symptom: "セールの開始直後、注文の関数 orders-fn が「Too many connections」で失敗しました。ピーク時は関数が約800個同時に動き、それぞれが orders-db に直接つないでいます。orders-db の接続の上限は 600 です。",
+    goal: "RDS Proxy を置いて、関数がプロキシ経由で orders-db を使うようにし、ピーク時も接続があふれないようにします。",
+    req: ["RDS Proxy orders-proxy を作る（エンジンファミリー MySQL・ターゲット orders-db）", "認証にシークレット prod/orders/db と、RDS 用のロール rds-proxy-role を使う", "プロキシはプライベートサブネット（private-a・private-c）に置き、セキュリティグループ proxy-sg を付ける", "db-sg のインバウンドで、proxy-sg からの MySQL（3306）を許可する", "orders-fn の接続先を orders-proxy に変え、関数の詳細の「ピーク時の接続テスト」で成功する"],
+    steps: ["まず調べる：Lambda → orders-fn の詳細で「ピーク時の接続テスト」を見る", "RDS → プロキシ →「プロキシを作成」", "VPC → セキュリティグループ → db-sg →「インバウンドルールを編集」で proxy-sg からの 3306 を足す", "Lambda → orders-fn →「データベースの接続先を変更」で orders-proxy を選び、上の「採点する」を押す"],
+    note: "orders-db（MySQL・接続の上限 600）、シークレット prod/orders/db、ロール rds-proxy-role（RDS 用）と orders-fn-role（Lambda 用）、セキュリティグループ lambda-sg・proxy-sg・db-sg（lambda-sg からの 3306 だけ許可）があります。",
+    lessons: ["l-rs6", "l-sc5"],
+    seed: () => {
+      const S = emptyState(); const { v, pr, prc } = baseNet(S, { twoAz: true, nat: true });
+      S.rds.groups.push({ name: "app-db-subnets", vpc: v.id, subnets: [pr.id, prc.id], r: TOKYO });
+      const lsg = sgAdd(S, "sg-0lam12345", "lambda-sg", v.id, []);
+      sgAdd(S, "sg-0prx12345", "proxy-sg", v.id, [sgRule("MYSQL/Aurora", "3306", { kind: "sg", v: lsg.id })]);
+      const db = sgAdd(S, "sg-0db45678", "db-sg", v.id, [sgRule("MYSQL/Aurora", "3306", { kind: "sg", v: lsg.id })]);
+      S.rds.dbs.push({ id: "orders-db", engine: "MySQL", tmpl: "prod", depl: "multi-inst", cls: "db.m7g.large", vpc: v.id, group: "app-db-subnets", pub: false, sg: db.id, backup: 7, replicaOf: null, r: TOKYO });
+      S.secrets.items.push({ name: "prod/orders/db", type: "rds", user: "app_admin", db: "orders-db", key: "aws/secretsmanager", desc: "orders-db の認証情報", rot: true, days: "30", r: TOKYO });
+      addRole(S, "rds-proxy-role", { kind: "service", svc: "RDS" }, ["SecretsManagerReadWrite"], "RDS Proxy がシークレットを読むためのロール");
+      addRole(S, "orders-fn-role", { kind: "service", svc: "Lambda" }, ["AWSLambdaVPCAccessExecutionRole"], "orders-fn の実行ロール");
+      S.lambda.fns.push({ name: "orders-fn", runtime: "Python 3.13", role: "orders-fn-role", timeout: "10", mem: "256", env: "", vpc: v.id, subnets: [pr.id, prc.id], sg: lsg.id, ext: 0, peak: 800, dbHost: "orders-db", desc: "注文を orders-db に書き込む関数（ピーク時は約800個が同時に動く）", r: TOKYO });
+      return S;
+    },
+    checks: (S) => {
+      const px = (S.rds.proxies || []).find((x) => x.name === "orders-proxy") || (S.rds.proxies || [])[0]; const fn = S.lambda.fns.find((f) => f.name === "orders-fn");
+      const r = fn ? dbConnect(S, fn) : null; const db = S.rds.dbs.find((d) => d.id === "orders-db"); const sg = (n) => S.vpc.sgs.find((g) => g.name === n);
+      const pT = (f) => T.form("rds-proxy", f, "rds:proxies", "rds:proxies", "rds");
+      const dbSgOk = !!px && !!db && S.vpc.sgs.find((g) => g.id === db.sg)?.inb.some((x) => String(x.port) === "3306" && x.src.kind === "sg" && x.src.v === px.sg);
+      return [
+        C(!!px && px.family === "MySQL" && px.db === "orders-db", "RDS Proxy（MySQL）があり、ターゲットが orders-db", "l-rs6", "まだプロキシがないか、ターゲットが違います。関数が直接 DB につなぐ限り、同時実行の数だけ接続が増えます。", "RDS → プロキシ →「プロキシを作成」。名前 orders-proxy、エンジンファミリー MySQL、ターゲット orders-db。", pT("db")),
+        C(!!px && px.secret === "prod/orders/db" && px.role === "rds-proxy-role", "認証にシークレット prod/orders/db と、ロール rds-proxy-role を使う", "l-sc5", "プロキシは、DB のユーザー名とパスワードを Secrets Manager から読みます。読むための IAM ロールは、RDS が引き受けられるもの（rds-proxy-role）を選びます。Lambda 用のロールは使えません。", "プロキシの認証で、シークレット prod/orders/db、IAM ロール rds-proxy-role を選びます。", pT("role")),
+        C(!!px && px.subnets.length >= 2 && px.subnets.every((id) => { const s = S.vpc.subnets.find((x) => x.id === id); return s && !isPublicSubnet(S, s); }) && px.sg === sg("proxy-sg")?.id, "プロキシがプライベートサブネット2つに置かれ、proxy-sg が付いている", "l-rs6", "プロキシをパブリックサブネットに置いたり、1つの AZ だけに置いたりしています。DB と同じく、外から見えないところに、2つ以上の AZ で置きます。", "サブネットに private-a と private-c、セキュリティグループに proxy-sg を選びます。", pT("subnets")),
+        C(dbSgOk, "db-sg が、プロキシ（proxy-sg）からの 3306 を許可している", "l-rs6", "DB のセキュリティグループは、いま lambda-sg からしか受け付けていません。プロキシ経由にすると、DB に来るのはプロキシからの接続です。", "VPC → セキュリティグループ → db-sg →「インバウンドルールを編集」。タイプ MYSQL/Aurora、ソース proxy-sg を足します。", T.act("sg-inbound", "inb", "sg-inbound", sg("db-sg")?.id, "vpc:sgs", "vpc")),
+        C(!!r && r.via === "proxy" && r.ok, "orders-fn がプロキシ経由で、ピーク時も接続できる", "l-rs6", `今は ${r ? (r.via === "db" ? "orders-db に直接つないでいます。" : "") + (r.why || "") : "関数がありません"}`, "Lambda → orders-fn →「データベースの接続先を変更」で orders-proxy を選びます。", T.act("fn-db", "host", "fn-db", "orders-fn", "lambda:fns", "lambda")),
       ];
     },
   },

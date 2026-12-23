@@ -1,8 +1,8 @@
 // 操作トレーニング（AWS・SAA）— マネジメントコンソールの「配置・流れ・用語・設定項目の名前」に合わせた練習用シミュレーター。
 // AWSのロゴ・サービスアイコン画像は使わない。実在のAWSには接続せず、すべてブラウザ内の擬似状態で動く。
 // サービスの画面（一覧・詳細・作成ウィザード）は部品として共通化してあり、お題は train_aws_tasks.js に足すだけで増やせる。
-import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn, naclOf, naclDecide, aclRule, kmsReadLog, hcOk, dnsAnswer, snsDelivery, vpcReach } from "./train_aws_tasks.js?v=8";
-import { FILL } from "./train_aws_fill.js?v=4";
+import { TASKS, TOKYO, REGIONS, AZS, LESSONS, CATS, LEVELS, TYPES, inCat, emptyState, addVpc, newId, parseCidr, cidrContains, cidrOverlap, effRtb, mainRtb, isPublicSubnet, ruleCidr, fixState, tgTargets, cfStatus, fnLog, backupTargets, GET_OK, roleAllows, peerPairs, s3Path, sqsDup, presignResult, ddbArn, naclOf, naclDecide, aclRule, kmsReadLog, hcOk, dnsAnswer, snsDelivery, vpcReach, dbConnect } from "./train_aws_tasks.js?v=9";
+import { FILL } from "./train_aws_fill.js?v=5";
 import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml, oopsHtml } from "./train_nav.js?v=6";
 import { createHistory, isMac, bindKeys } from "./train_keys.js?v=3";
 // 意図しない操作の「戻る」案内（本物のコンソールに「元に戻す」はない。練習では戻せるようにする）
@@ -26,7 +26,7 @@ const SVCS = {
   vpc: { name: "VPC", desc: "仮想ネットワーク", nav: [["仮想プライベートクラウド", [["vpcs", "お使いの VPC"], ["subnets", "サブネット"], ["rtbs", "ルートテーブル"], ["igws", "インターネットゲートウェイ"], ["eips", "Elastic IP"], ["nats", "NAT ゲートウェイ"], ["endpoints", "エンドポイント"], ["peerings", "ピアリング接続"]]], ["Transit Gateway", [["tgws", "Transit Gateway"], ["tgwatts", "Transit Gateway アタッチメント"]]], ["セキュリティ", [["nacls", "ネットワーク ACL"], ["sgs", "セキュリティグループ"]]]] },
   ec2: { name: "EC2", desc: "仮想サーバー・ロードバランサー・Auto Scaling", nav: [["インスタンス", [["instances", "インスタンス"], ["lts", "起動テンプレート"]]], ["ロードバランシング", [["lbs", "ロードバランサー"], ["tgs", "ターゲットグループ"]]], ["Auto Scaling", [["asgs", "Auto Scaling グループ"]]], ["Elastic Block Store", [["vols", "ボリューム"], ["snaps", "スナップショット"]]]] },
   s3: { name: "S3", desc: "オブジェクトストレージ", global: true, nav: [["", [["buckets", "汎用バケット"], ["-", "アクセスポイント"]]]] },
-  rds: { name: "RDS", desc: "マネージドなリレーショナルデータベース", nav: [["", [["dbs", "データベース"], ["groups", "サブネットグループ"], ["-", "スナップショット"]]]] },
+  rds: { name: "RDS", desc: "マネージドなリレーショナルデータベース", nav: [["", [["dbs", "データベース"], ["proxies", "プロキシ"], ["groups", "サブネットグループ"], ["-", "スナップショット"]]]] },
   cw: { name: "CloudWatch", desc: "監視（メトリクス・アラーム・ログ）", nav: [["アラーム", [["alarms", "すべてのアラーム"]]], ["", [["-", "ロググループ"], ["-", "メトリクス"]]]] },
   sns: { name: "SNS", desc: "通知（pub/sub）", nav: [["", [["topics", "トピック"], ["subs", "サブスクリプション"]]]] },
   budgets: { name: "Billing and Cost Management", short: "Budgets", desc: "請求・予算（Budgets）", global: true, nav: [["予算と計画", [["list", "予算"]]], ["", [["-", "Cost Explorer"]]]] },
@@ -1165,6 +1165,43 @@ Object.assign(FORMS, {
   const kDos = PAGES["kms:keys"].dos; PAGES["kms:keys"].dos = (r) => [{ k: "kms-users", l: "キーユーザーを編集", form: "kms-users" }, ...kDos(r)];
   const sDel = PAGES["vpc:subnets"].del; PAGES["vpc:subnets"].del = (r) => { const e = sDel(r); if (!e) S.vpc.nacls.forEach((a) => (a.assoc = a.assoc.filter((x) => x !== r.id))); return e; };
   const vDel = PAGES["vpc:vpcs"].del; PAGES["vpc:vpcs"].del = (r) => { const e = vDel(r); if (!e) S.vpc.nacls = S.vpc.nacls.filter((a) => a.vpc !== r.id); return e; };
+}
+
+/* ---------- RDS Proxy ---------- */
+Object.assign(PAGES, {
+  "rds:proxies": { t: "プロキシ", rows: () => reg(S.rds.proxies || []), id: (r) => r.name,
+    cols: [["プロキシ識別子", (r) => `<b>${esc(r.name)}</b>`], ["エンジンファミリー", (r) => esc(r.family)], ["ターゲット", (r) => esc(r.db)], ["状態", () => badge("利用可能")]],
+    create: ["プロキシを作成", "rds-proxy"],
+    detail: (r) => kv([["プロキシのエンドポイント", `${esc(r.name)}.proxy-c1abc2def3.${esc(r.r)}.rds.amazonaws.com`], ["ターゲット", esc(r.db)], ["シークレット", esc(r.secret)], ["IAM ロール", esc(r.role)], ["サブネット", esc(r.subnets.map((x) => nm(subOf(x))).join(", "))], ["セキュリティグループ", esc(nm(S.vpc.sgs.find((g) => g.id === r.sg)))], ["接続プールの最大接続数", `DB の上限の ${esc(r.maxPct)}%`]]),
+    dos: () => [{ k: "delete", l: "削除", del: true }],
+    del: (r) => { if (S.lambda.fns.some((f) => f.dbHost === r.name)) return "このプロキシを使っている関数があります。先に関数の接続先を変えます。"; S.rds.proxies = S.rds.proxies.filter((x) => x !== r); } },
+});
+Object.assign(FORMS, {
+  "rds-proxy": { svc: "rds", page: "rds:proxies", title: "プロキシを作成", submit: "プロキシを作成",
+    steps: [
+      { t: "プロキシの設定", fields: [
+        { k: "family", l: "エンジンファミリー", t: "radio", req: true, def: "", opts: () => [["MySQL", "MariaDB と MySQL"], ["PostgreSQL", "PostgreSQL"]] },
+        { k: "name", l: "プロキシ識別子", t: "text", req: true, def: "", ph: "例：orders-proxy", v: (x) => (!/^[a-z][a-z0-9-]*$/.test(x) ? "英小文字で始まる、英小文字・数字・ハイフンで入れてください。" : (S.rds.proxies || []).some((p) => p.name === x) ? "同じ名前のプロキシがあります。" : "") },
+        { k: "db", l: "データベース（ターゲット）", t: "sel", req: true, def: "", opts: () => [["", "（選択）"], ...reg(S.rds.dbs).filter((d) => !d.replicaOf).map((d) => [d.id, `${d.id}（${d.engine}）`])], v: (x, v) => { const d = S.rds.dbs.find((y) => y.id === x); return d && v.family && d.engine !== v.family ? "エンジンファミリーと、データベースのエンジンが合っていません。" : ""; } },
+        { k: "maxPct", l: "接続プールの最大接続数（DB の上限に対する %）", t: "text", def: "100", d: "DB の接続のうち、プロキシが使ってよい割合です。" },
+      ] },
+      { t: "認証と接続", fields: [
+        { k: "secret", l: "Secrets Manager のシークレット", t: "sel", req: true, def: "", opts: () => [["", "（選択）"], ...reg(S.secrets.items).map((x) => [x.name, x.name])] },
+        { k: "role", l: "IAM ロール", t: "sel", req: true, def: "", d: "プロキシが、シークレットを読むときに使うロールです。", opts: () => [["", "（選択）"], ...S.iam.roles.map((r) => [r.name, `${r.name}${r.trust.kind === "service" ? `（${r.trust.svc}）` : ""}`])] },
+        { k: "subnets", l: "サブネット", t: "multi", req: true, def: [], d: "2つ以上の AZ のサブネットを選びます。", opts: (v) => { const d = S.rds.dbs.find((y) => y.id === v.db); return S.vpc.subnets.filter((x) => !d || x.vpc === d.vpc).map((x) => [x.id, `${x.az} | ${nm(x)}`, x.cidr]); } },
+        { k: "sg", l: "VPC セキュリティグループ", t: "sel", req: true, def: "", opts: (v) => { const d = S.rds.dbs.find((y) => y.id === v.db); return [["", "（選択）"], ...S.vpc.sgs.filter((g) => !d || g.vpc === d.vpc).map((g) => [g.id, `${g.id}（${g.name}）`])]; } },
+      ] },
+    ],
+    done: (v) => { S.rds.proxies.push({ name: v.name.trim(), family: v.family, db: v.db, maxPct: String(v.maxPct).trim() || "100", secret: v.secret, role: v.role, subnets: v.subnets, sg: v.sg, r: S.region }); return "プロキシを作成しました"; } },
+  "fn-db": { svc: "lambda", page: "lambda:fns", title: "データベースの接続先を変更", submit: "保存",
+    init: (f) => ({ host: f.dbHost || "" }),
+    steps: [{ t: "接続先（環境変数 DB_HOST）", fields: [{ k: "host", l: "接続先のエンドポイント", t: "sel", req: true, def: "", opts: () => [["", "（選択）"], ...reg(S.rds.dbs).map((d) => [d.id, `${d.id}.c1abc2def3…（データベース）`]), ...reg(S.rds.proxies || []).map((p) => [p.name, `${p.name}.proxy-c1abc2def3…（RDS Proxy）`])] }] }],
+    done: (v, f) => { f.dbHost = v.host; return "接続先を保存しました"; } },
+});
+{
+  const w4 = (k, f) => { const d = PAGES[k].detail; PAGES[k].detail = (r) => d(r) + f(r); };
+  w4("lambda:fns", (r) => { if (!r.dbHost) return ""; const c = dbConnect(S, r); return kv([["DB_HOST", esc(r.dbHost)]]) + `<h4 class="aw-h4">（練習用）ピーク時の接続テスト（同時実行 ${esc(r.peak)}）</h4>` + mini(["経路", "DB への接続", "結果", "理由"], [[c.via === "proxy" ? "関数 → RDS Proxy → DB" : "関数 → DB（直接）", `${c.conns} / 上限 ${c.max}`, c.ok ? badge("成功") : badge("失敗", "ng"), esc(c.why)]]); });
+  const fDos = PAGES["lambda:fns"].dos; PAGES["lambda:fns"].dos = (r) => [...(r.dbHost ? [{ k: "fn-db", l: "データベースの接続先を変更", form: "fn-db" }] : []), ...fDos(r)];
 }
 
 /* ---------- Transit Gateway ---------- */
