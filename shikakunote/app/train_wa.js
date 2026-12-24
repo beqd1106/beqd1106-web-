@@ -16,7 +16,7 @@ const PAL = [
   { tab: "ノード", cat: "アクション", items: ["画像マッチング"] },
   { tab: "ノード", cat: "ユーザ", items: ["待機ボックス", "インプットボックス"] },
   { tab: "ノード", cat: "変数", items: ["変数値設定", "四則演算"] },
-  { tab: "ライブラリ", cat: "Excel", items: ["Excel操作（値の取得）", "Excel操作（値の設定）"] },
+  { tab: "ライブラリ", cat: "18_Excel関連", items: ["Excel操作（値の取得）", "Excel操作（値の設定）"] },
 ];
 const COLOR = { 分岐: "#0E9F9A", 繰り返し: "#0E9F9A", 例外処理: "#0E9F9A", グループ: "#0E9F9A", 画像マッチング: "#6B5BE2", 待機ボックス: "#F39220", インプットボックス: "#F39220", 変数値設定: "#2D7FF0", 四則演算: "#2D7FF0", "Excel操作（値の取得）": "#16A34A", "Excel操作（値の設定）": "#16A34A" };
 // 中に枝（ノード列）を持つノードと、その枝の名前
@@ -147,7 +147,7 @@ function persist() { const j = JSON.stringify(S); try { localStorage.setItem(sav
 /* ---------- 実行（シミュレーション） ---------- */
 function exec(env) {
   const vars = Object.fromEntries(S.vars.map((v) => [v.name, String(v.init ?? "")]));
-  const log = [], shown = []; let error = null, steps = 0;
+  const log = [], shown = []; let error = null, errNode = null, steps = 0;
   const val = (x) => (x in vars ? vars[x] : x);
   const num = (x) => Number(val(String(x).trim()));
   const cmp = (a, op, b) => { const A = val(a), B = val(String(b).trim()); const nA = Number(A), nB = Number(B); const isN = A !== "" && B !== "" && !isNaN(nA) && !isNaN(nB);
@@ -156,7 +156,14 @@ function exec(env) {
   function run(list) {
     for (const n of list) {
       if (error || ++steps > 500) { if (!error) error = "実行するノードが多すぎます（無限ループの可能性）"; return; }
-      const p = n.p;
+      const p = n.p, had = !!error;
+      step(n, p);
+      if (error && !had && !errNode) errNode = n.id;
+      if (error) return;
+    }
+  }
+  function step(n, p) {
+    {
       if (n.type === "変数値設定") { if (!(p.var in vars)) { error = `変数「${p.var || "未選択"}」が変数一覧にありません`; return; } vars[p.var] = p.value; log.push(`変数値設定：${p.var} ← ${p.value}`); }
       else if (n.type === "四則演算") { if (!(p.var in vars)) { error = `変数「${p.var || "未選択"}」が変数一覧にありません`; return; }
         const a = num(p.left), b = num(p.right); const r = p.op === "＋" ? a + b : p.op === "－" ? a - b : p.op === "×" ? a * b : b ? a / b : NaN; vars[p.var] = String(Math.round(r * 1e6) / 1e6); log.push(`四則演算：${p.var} = ${p.left} ${p.op} ${p.right} → ${vars[p.var]}`); }
@@ -167,7 +174,7 @@ function exec(env) {
         else { while (!error && cmp(p.var, p.op, p.value) && i++ < 200) run(n.kids[0]); log.push(`繰り返し：条件式で${i}回`); }
       }
       else if (n.type === "グループ") run(n.kids[0]);
-      else if (n.type === "例外処理") { const before = error; run(n.kids[0]); if (error && !before) { log.push(`例外処理：正常系でエラー（${error}）→ 異常系へ`); error = null; run(n.kids[1]); } }
+      else if (n.type === "例外処理") { const before = error; run(n.kids[0]); if (error && !before) { log.push(`例外処理：正常系でエラー（${error}）→ 異常系へ`); error = null; errNode = null; run(n.kids[1]); } }
       else if (n.type === "画像マッチング") { if (env.imageFound === false) { error = `画像「${p.image}」が見つかりません`; return; } log.push(`画像マッチング：${p.image} をクリック`); }
       else if (n.type === "待機ボックス") { shown.push(p.message); log.push(`待機ボックス：「${p.message}」を表示`); }
       else if (n.type === "インプットボックス") { if (!(p.var in vars)) { error = `格納先の変数「${p.var || "未選択"}」が変数一覧にありません`; return; } vars[p.var] = env.input ?? "（入力値）"; log.push(`インプットボックス：「${p.message}」→ ${p.var} = ${vars[p.var]}`); }
@@ -177,7 +184,7 @@ function exec(env) {
   }
   run(S.flow);
   if (error) log.push("エラーで停止：" + error);
-  return { vars, log, shown, error, excel: env.excel };
+  return { vars, log, shown, error, errNode, excel: env.excel };
 }
 
 /* ---------- 描画（WinActorのメイン画面の配置：メニュー・ツールバー・パレット・フローチャート・プロパティ・機能編集エリア・ステータスバー） ---------- */
@@ -201,12 +208,12 @@ function summary(n) {
 const plusBtn = (path, i) => `<button class="wa-plus ${insertAt && insertAt.path === path && insertAt.i === i ? "on" : ""}" data-path="${path}" data-i="${i}" title="ここに挿入"></button>`;
 function listHTML(list, path) { return plusBtn(path, 0) + list.map((n, i) => nodeHTML(n) + plusBtn(path, i + 1)).join(""); }
 function nodeHTML(n) {
-  const head = `<div data-type="${esc(n.type)}" class="wa-node ${sel === n.id ? "sel" : ""} ${n.kids ? "wa-ctl" : ""}" data-id="${n.id}"><span class="wa-ni" style="color:${COLOR[n.type]}">${ico(NODE_ICON[n.type] || "M4 4h16v16H4z", 16)}</span><div class="wa-nt"><b>${esc(n.type)}</b><span>${esc(summary(n))}</span></div></div>`;
+  const head = `<div data-type="${esc(n.type)}" class="wa-node ${sel === n.id ? "sel" : ""} ${n.kids ? "wa-ctl" : ""} ${lastRun?.runs.some((r) => r.errNode === n.id) ? "wa-errn" : ""}" data-id="${n.id}" ${lastRun?.runs.some((r) => r.errNode === n.id) ? 'title="エラーが発生したノード"' : ""}><span class="wa-ni" style="color:${COLOR[n.type]}">${ico(NODE_ICON[n.type] || "M4 4h16v16H4z", 16)}</span><div class="wa-nt"><b>${esc(n.type)}</b><span>${esc(summary(n))}</span></div></div>`;
   if (!n.kids) return head;
   return `<div class="wa-box">${head}<div class="wa-branches wa-b${n.kids.length}">${n.kids.map((k, bi) => `<div class="wa-branch"><span class="wa-bname">${esc(BRANCHES[n.type][bi])}</span>${listHTML(k, `${n.id}:${bi}`)}</div>`).join("")}</div></div>`;
 }
 function paletteHTML() {
-  const tabs = ["ノード", "ライブラリ"];
+  const tabs = ["ノード", "ライブラリ", "サブシナリオ", "お気に入り"];
   const groups = PAL.filter((g) => g.tab === palTab);
   return `<div class="wa-ptabs">${tabs.map((t) => `<button data-pt="${t}" class="${palTab === t ? "on" : ""}" ${["サブシナリオ", "お気に入り", "検索"].includes(t) ? "disabled" : ""}>${t}</button>`).join("")}</div>
     <div class="wa-tree">${groups.map((g) => `<div class="wa-cat">${ico("M6 9l6 6 6-6", 12)}<b>${esc(g.cat)}</b></div>${g.items.map((t) => `<button class="wa-item" data-t="${esc(t)}"><span style="color:${COLOR[t]}">${ico(NODE_ICON[t] || "M4 4h16v16H4z", 14)}</span>${esc(t)}</button>`).join("")}`).join("")}
@@ -237,14 +244,14 @@ function render() {
       <span class="wa-tg">${[["wa-cut", "切り取り", "X", "M6 7a2 2 0 1 0 0-.01M6 17a2 2 0 1 0 0-.01M8 8l12 10M8 16L20 6"], ["wa-copy", "コピー", "C", "M9 9h11v11H9zM5 15V4h11"], ["wa-paste", "貼り付け", "V", "M8 4h8v3H8zM6 6H4v15h16V6h-2"]].map(([id, l, k, d]) => `<button class="wa-ti" id="${id}" title="${l}（${MODK}+${k}）" aria-label="${l}" ${(id === "wa-paste" ? clip : sel) ? "" : "disabled"}>${ico(d, 16)}</button>`).join("")}<button class="wa-ti wa-del" id="wa-tdel" title="削除（Delete）" aria-label="削除" ${sel ? "" : "disabled"}>${ico("M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0M9 9l6 6M15 9l-6 6", 16)}</button></span><span class="wa-vsep"></span>
       <span class="wa-tg"><button class="wa-ti" id="wa-undo" title="元に戻す（${MODK}+Z）" aria-label="元に戻す" ${HIST.canUndo() ? "" : "disabled"}>${ico("M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3", 16)}</button><button class="wa-ti" id="wa-redo" title="やり直し（${MODK}+Y）" aria-label="やり直し" ${HIST.canRedo() ? "" : "disabled"}>${ico("M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3", 16)}</button></span><span class="wa-vsep"></span>
       <span class="wa-tg"><button class="wa-ti" disabled title="記録">${ico("M12 12m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0", 16)}</button></span><span class="wa-vsep"></span>
-      <span class="wa-tg"><button class="wa-ti wa-run" id="wa-run" title="実行">${ico("M7 4l13 8-13 8z", 16)}<span>実行</span></button><button class="wa-ti" disabled title="一時停止">${ico("M8 5v14M16 5v14", 16)}</button><button class="wa-ti" disabled title="停止">${ico("M6 6h12v12H6z", 16)}</button><select class="wa-speed" disabled title="実行速度"><option>+0</option></select></span>
+      <span class="wa-tg"><button class="wa-ti wa-run" id="wa-run" title="実行">${ico("M7 4l13 8-13 8z", 16)}<span>実行</span></button><button class="wa-ti" disabled title="一時停止（Ctrl+Alt+M）">${ico("M8 5v14M16 5v14", 16)}</button><button class="wa-ti" disabled title="停止（Ctrl+Alt+U）">${ico("M6 6h12v12H6z", 16)}</button><button class="wa-ti" disabled title="ステップ実行">${ico("M5 5l7 7-7 7M13 19h6", 16)}</button><select class="wa-speed" disabled title="実行速度"><option>+0</option></select></span>
       <span class="wa-task">お題 ${TASKS.indexOf(task) + 1}/${TASKS.length}<button class="wa-tb" id="wa-howto">手順</button></span>
     </div>
     <div class="wa-coach" id="wa-coach"></div>
     ${narrow ? `<div class="wa-ntabs">${[["palette", "パレット"], ["flow", "フローチャート"], ["prop", "プロパティ"], ["func", "変数一覧・結果"]].map(([k, l]) => `<button data-np="${k}" class="${narrowPane === k ? "on" : ""}">${l}</button>`).join("")}</div>` : ""}
     <div class="wa-main ${narrow ? "narrow np-" + narrowPane : ""}">
       <section class="wa-pane wa-pal">${paletteHTML()}</section>
-      <section class="wa-pane wa-flowpane"><div class="wa-stabs"><span class="off">ようこそ</span><span class="on">${esc(task.title)}.ums7${ico("M6 6l12 12M18 6L6 18", 10)}</span></div><div class="wa-ftool">${["M11 11m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5M8 11h6M11 8v6", "M11 11m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5M8 11h6", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"].map((d) => `<button class="wa-ti" disabled>${ico(d, 15)}</button>`).join("")}</div><div class="wa-subtabs"><span class="on">メイン</span></div><div class="wa-flow"><div class="wa-term">開始</div>${listHTML(S.flow, "root")}<div class="wa-term">終了</div></div></section>
+      <section class="wa-pane wa-flowpane"><div class="wa-stabs"><span class="off">ようこそ</span><span class="on">${esc(task.title)}.ums7${ico("M6 6l12 12M18 6L6 18", 10)}</span></div><div class="wa-ftool">${["M11 11m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5M8 11h6M11 8v6", "M11 11m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5M8 11h6", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"].map((d) => `<button class="wa-ti" disabled>${ico(d, 15)}</button>`).join("")}<span class="wa-nsearch" title="ノード検索（ノード名・ノードID）"><input placeholder="ノード検索" disabled aria-label="ノード検索">${ico("M11 11m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5", 13)}</span></div><div class="wa-subtabs"><span class="on">メイン</span></div><div class="wa-flow"><div class="wa-term">開始</div>${listHTML(S.flow, "root")}<div class="wa-term">終了</div></div></section>
       <section class="wa-pane wa-prop"><div class="wa-ph wa-pht">${sel ? esc(find(S.flow, (n) => n.id === sel)?.type || "プロパティ") : "プロパティ"}</div><div id="wa-propbody">${sel ? "" : `<div class="wa-none">ノードを選ぶと、ここで設定できます。</div>`}</div></section>
       <section class="wa-pane wa-func"><div class="wa-ftabs">${[["vars", "変数一覧"], ["data", "データ一覧"], ["log", "ログ出力"], ["mail", "メール管理"], ["watch", "監視ルール一覧"], ["img", "イメージ"], ["bp", "ブレイクポイント一覧"], ["sub", "サブルーチン"], ["res", "採点"]].map(([k, l]) => `<button data-ft="${k}" class="${ftab === k ? "on" : ""} ${k === "res" ? "wa-ftres" : ""}" ${["vars", "log", "res"].includes(k) ? "" : "disabled"}>${l}${k === "res" && lastRun ? `<i class="${lastRun.all ? "ok" : "ng"}"></i>` : ""}</button>`).join("")}</div>
         <div class="wa-fbody">${ftab === "vars" ? varsHTML() : ftab === "log" ? logHTML() : resultHTML()}</div></section>
@@ -439,17 +446,18 @@ function openProps(id) {
   const row = (label, html) => `<tr><th>${label}</th><td>${html}</td></tr>`;
   const opSel = (k) => `<select data-k="${k}">${OPS.map((o) => `<option ${o === p[k] ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   let rows = row("名前", `<input value="${esc(n.type)}" disabled>`);
+  const tail = row("コメント", `<input data-k="comment" value="${esc(p.comment ?? "")}">`);
   if (n.type === "分岐") rows += row("条件式（真）", `<div class="wa-cond"><select data-k="var">${varOpts(p.var)}</select>${opSel("op")}<input data-k="value" value="${esc(p.value)}" placeholder="値"></div>`);
-  else if (n.type === "繰り返し") rows += row("判定条件", `<select data-k="mode"><option ${p.mode === "回数" ? "selected" : ""}>回数</option><option ${p.mode === "条件式" ? "selected" : ""}>条件式</option></select>`) + (p.mode === "回数" ? row("回数", `<input data-k="count" inputmode="numeric" value="${esc(p.count)}">`) : row("条件式", `<div class="wa-cond"><select data-k="var">${varOpts(p.var)}</select>${opSel("op")}<input data-k="value" value="${esc(p.value)}"></div>`));
+  else if (n.type === "繰り返し") rows += row("判定条件", `<select data-k="mode"><option ${p.mode === "回数" ? "selected" : ""}>回数</option><option ${p.mode === "条件式" ? "selected" : ""}>条件式</option><option disabled>データ数（DB連携）</option></select>`) + (p.mode === "回数" ? row("回数", `<input data-k="count" inputmode="numeric" value="${esc(p.count)}">`) : row("条件式", `<div class="wa-cond"><select data-k="var">${varOpts(p.var)}</select>${opSel("op")}<input data-k="value" value="${esc(p.value)}"></div>`));
   else if (n.type === "変数値設定") rows += row("変数名", `<select data-k="var">${varOpts(p.var)}</select>`) + row("値", `<input data-k="value" value="${esc(p.value)}">`);
   else if (n.type === "四則演算") rows += row("代入先", `<select data-k="var">${varOpts(p.var)}</select>`) + row("計算式", `<div class="wa-cond"><select data-k="left">${varOpts(p.left)}</select><select data-k="op">${["＋", "－", "×", "÷"].map((o) => `<option ${o === p.op ? "selected" : ""}>${o}</option>`).join("")}</select><input data-k="right" value="${esc(p.right)}"></div>`);
-  else if (n.type === "画像マッチング") rows += row("マッチング画像", `<select data-k="image">${["登録ボタン", "検索ボタン", "ログイン画面"].map((o) => `<option ${o === p.image ? "selected" : ""}>${o}</option>`).join("")}</select>`);
+  else if (n.type === "画像マッチング") rows += row("マッチング画像", `<select data-k="image">${["登録ボタン", "検索ボタン", "ログイン画面"].map((o) => `<option ${o === p.image ? "selected" : ""}>${o}</option>`).join("")}</select>`) + row("ウィンドウ識別名", `<input value="（スクリーン）" disabled>`);
   else if (n.type === "待機ボックス") rows += row("メッセージ", `<textarea data-k="message" rows="3">${esc(p.message)}</textarea>`);
   else if (n.type === "インプットボックス") rows += row("メッセージ", `<input data-k="message" value="${esc(p.message)}">`) + row("格納先", `<select data-k="var">${varOpts(p.var)}</select>`);
   else if (n.type === "グループ") rows += row("グループ名", `<input data-k="name" value="${esc(p.name)}">`);
   else if (n.type.startsWith("Excel")) rows += row("ファイル名", `<input value="${esc(p.file)}" disabled>`) + row("シート名", `<input value="${esc(p.sheet)}" disabled>`) + row("セル位置", `<input data-k="cell" value="${esc(p.cell)}" placeholder="例：B2">`) + (n.type.includes("取得") ? row("格納先", `<select data-k="var">${varOpts(p.var)}</select>`) : row("設定値", `<input data-k="value" value="${esc(p.value)}">`));
   const noVars = !S.vars.some((v) => v.name) && /var|left/.test(rows) ? `<p class="wa-warn">変数一覧に変数がありません。下の「変数一覧」で先に登録します。</p>` : "";
-  box.innerHTML = `${noVars}<table class="wa-props">${rows}</table><div class="wa-gridbar"><button class="wa-tb" id="wa-del">${ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13", 12)}ノードを削除</button>${isNarrow() ? `<button class="wa-tb" id="wa-back">フローチャートへ</button>` : ""}</div>`;
+  box.innerHTML = `${noVars}<table class="wa-props">${rows}${tail}</table><div class="wa-gridbar"><button class="wa-tb" id="wa-del">${ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13", 12)}ノードを削除</button>${isNarrow() ? `<button class="wa-tb" id="wa-back">フローチャートへ</button>` : ""}</div>`;
   box.querySelector("#wa-del").onclick = () => { loc.list.splice(loc.i, 1); sel = null; persist(); render(); };
   box.querySelector("#wa-back")?.addEventListener("click", () => { narrowPane = "flow"; render(); });
   box.querySelectorAll("[data-k]").forEach((el) => {

@@ -871,7 +871,7 @@ async function viewLesson(id) {
 }
 
 /* ---------- 操作トレーニング（train.js を必要なときだけ読む） ---------- */
-const TRAIN_MOD = { dify: ["./train.js?v=22", "Dify"], wia: ["./train_wa.js?v=15", "WinActor"], saa: ["./train_aws.js?v=19", "AWS"], aws: ["./train_aws.js?v=19", "AWS"] };
+const TRAIN_MOD = { dify: ["./train.js?v=22", "Dify"], wia: ["./train_wa.js?v=16", "WinActor"], saa: ["./train_aws.js?v=19", "AWS"], aws: ["./train_aws.js?v=19", "AWS"] };
 const TRAIN_EXAMS = Object.keys(TRAIN_MOD);
 // 操作トレーニングは限定公開：共有リンク（/shikakunote/app/train-open?k=…）を開いた端末だけに入口を出す
 const trainUnlocked = () => /(?:^|;\s*)sn_train_ok=1/.test(document.cookie);

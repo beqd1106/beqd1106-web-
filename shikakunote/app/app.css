@@ -1263,6 +1263,17 @@ span.dx-in.cn{opacity:1}
 .wa-pht{justify-content:center}
 /* ステータスバー：灰色 */
 .wa-status{background:var(--w1);color:var(--wt);border-top:1px solid var(--w3);padding:3px 10px}
+/* パレット：ノード・ライブラリ・サブシナリオ・お気に入りの4枚（練習で使わない2枚は押せない表示）。幅が足りなければ横にずらす */
+.wa-ptabs{flex-wrap:wrap}
+.wa-ptabs button{flex:none;white-space:nowrap;padding:5px 9px;border-bottom:1px solid var(--w2)}
+.wa-props th{width:1%;white-space:nowrap}
+/* フローチャートのツールバー右上：ノード検索エリア */
+.wa-ftool{align-items:center}
+.wa-nsearch{margin-left:auto;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 6px;border:1px solid var(--w3);border-radius:2px;background:var(--w1);color:#A0A0A0}
+.wa-nsearch input{width:110px;border:none;background:none;font:inherit;font-size:11px;color:var(--ws);padding:0}
+/* 実行してエラーで止まったノードを示す（エラー地点の明示） */
+.wa-node.wa-errn{border-color:#C42B1C !important;box-shadow:0 0 0 2px rgba(196,43,28,.35) !important}
+.wa-box>.wa-node.wa-errn{box-shadow:inset 0 0 0 2px #C42B1C !important}
 .wa-serr{color:#C42B1C}
 @media (max-width:640px){.wa-toolbar .wa-ti:disabled,.wa-toolbar .wa-vsep,.wa-speed{display:none}.wa-ftool{display:none}
   /* スマホは「元に戻す・やり直し」と「実行」だけ。切り取り等はキーボードがある画面で */
