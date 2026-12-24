@@ -364,6 +364,11 @@ export default {
       return handleTrainGate(request, env, url);
     }
 
+    // 採用ミニゲーム3本（社内テストプレイ・パスワードつき）。中身とパスワードの確認は別の Worker「saiyo-game」
+    if (url.pathname === "/saiyo-game" || url.pathname.startsWith("/saiyo-game/")) {
+      return env.SAIYO.fetch(request);
+    }
+
     // 静的アセット配信
     return env.ASSETS.fetch(request);
   },

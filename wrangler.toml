@@ -5,7 +5,12 @@ main = "worker.js"
 [assets]
 directory = "."
 binding = "ASSETS"
-run_worker_first = ["/care", "/care/*", "/netabako", "/netabako/*", "/shikakunote/app/train*"]
+run_worker_first = ["/care", "/care/*", "/netabako", "/netabako/*", "/shikakunote/app/train*", "/saiyo-game", "/saiyo-game/*"]
+
+# 採用ミニゲーム3本（/saiyo-game/）は別の Worker（saiyo-game）が配る。中身はこの公開リポジトリに置かない
+[[services]]
+binding = "SAIYO"
+service = "saiyo-game"
 
 [ai]
 binding = "AI"
