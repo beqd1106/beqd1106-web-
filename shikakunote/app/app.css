@@ -132,7 +132,7 @@ a.card.row{display:flex}
 .mini-link{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;margin-top:var(--s2);font-weight:700;color:var(--navy);text-decoration:none;font-size:14px}
 
 /* 今日 */
-.today{display:grid;grid-template-columns:auto 1fr;gap:var(--s4);align-items:center}
+.today{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s4);align-items:center}
 .ring{--p:0;width:76px;height:76px;border-radius:50%;display:grid;place-items:center;
   background:conic-gradient(var(--orange) calc(var(--p)*1%),var(--line) 0)}
 .ring>div{width:60px;height:60px;border-radius:50%;background:var(--card);display:grid;place-items:center;text-align:center;line-height:1.1}
@@ -1542,3 +1542,9 @@ mark.kw.nm.hid{font-weight:800}
 mark.kw.hid,mark.kw.hot.hid,mark.kw.hot.hid:hover{background:var(--hide)}
 @media (hover:hover){.dx-port-main:not(.cn):not(.on)::after{opacity:0;transition:opacity .15s}.dx-node:hover .dx-port-main::after,.dx-port-main.dx-hl::after{opacity:1}}
 .dx-btn.dx-primary:hover{background:#002CDE;border-color:rgba(16,24,40,.08)}
+/* 幅の狭いスマホ（〜360px）：今日の目標の欄がはみ出さないように（2026-12-24） */
+@media (max-width:360px){
+  .today{gap:12px}
+  .ring{width:64px;height:64px}.ring>div{width:50px;height:50px}.ring b{font-size:18px}
+  .strip{gap:3px}.strip .dot{width:20px;height:20px}
+}
