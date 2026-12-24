@@ -452,6 +452,14 @@ function topbar(mode = "exam", backHref = "#/home", title = "") {
          ${e ? `<button class="exam-switch press" id="sw" aria-haspopup="true" aria-expanded="false" aria-label="資格を切り替える（今は${esc(e.examShortName)}）"><img src="exams/${e.key}.png" alt="" width="26" height="26"><span>${esc(e.examShortName)}</span>${I.down}</button>` : ""}`
   }</div>`;
   $("#sw")?.addEventListener("click", toggleExamMenu);
+  // ホームボタン：ほかの画面からはホームへ。すでにホームなら一番上へ戻る（同じ画面だと何も起きないように見えるため）
+  $(".home-btn")?.addEventListener("click", (ev) => {
+    ev.preventDefault(); vibrate();
+    if (location.hash === "#/home" || location.hash === "" || location.hash === "#/") {
+      window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      if (window.scrollY < 4) route();
+    } else go("#/home");
+  });
 }
 // 右上の資格ボタン：その場に資格の一覧を開き、選ぶとその資格のホームへ
 function closeExamMenu() {
