@@ -36,10 +36,16 @@ export async function handleTrainGate(request, env, url) {
   if (url.pathname === BASE + "train-open") {
     if (!same(url.searchParams.get("k") || "", key)) return page(403, "リンクが正しくありません", "操作トレーニングは、共有されたリンクを知っている方だけが使えます。リンクをもう一度確かめてください。");
     const exam = (url.searchParams.get("exam") || "").replace(/[^a-z0-9]/g, "");
-    const h = new Headers({ Location: `${BASE}#/train${exam ? "?exam=" + exam : ""}`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+    // LINE などのアプリ内ブラウザは、転送（302）の途中で置いたクッキーを保存しないことがある。
+    // そのため、ふつうのページ（200）でクッキーを置き、保存されたあとで画面側から練習の一覧へ移る。
+    const to = `${BASE}#/train${exam ? "?exam=" + exam : ""}`;
+    const h = new Headers({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" });
     h.append("Set-Cookie", `${COOKIE}=${token}; Path=${BASE}; Max-Age=${YEAR}; Secure; HttpOnly; SameSite=Lax`);
     h.append("Set-Cookie", `${FLAG}=1; Path=${BASE}; Max-Age=${YEAR}; Secure; SameSite=Lax`);
-    return new Response(null, { status: 302, headers: h });
+    return new Response(`<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>操作トレーニングを開いています</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F6F3EC;font-family:system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:#1B2A44}main{max-width:420px;margin:24px;padding:28px 24px;background:#fff;border-radius:16px;box-shadow:0 6px 24px rgba(20,40,80,.08)}h1{font-size:18px;margin:0 0 10px}p{font-size:14px;line-height:1.7;margin:0 0 16px;color:#44546A}a{display:inline-block;background:#1E5BD8;color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px}</style></head>
+<body><main><h1>操作トレーニングを開いています</h1><p>画面が切り替わらないときは、下のボタンを押してください。</p><a href="${to}">操作トレーニングを開く</a></main>
+<script>setTimeout(function(){location.replace(${JSON.stringify(to)})},300)</script></body></html>`, { status: 200, headers: h });
   }
 
   // 練習の中身（train*.js）
