@@ -40,6 +40,25 @@ a{color:var(--blue)}
 .topbar-in{max-width:680px;margin:0 auto;display:flex;align-items:center;gap:var(--s3);padding:10px var(--s4);min-height:56px}
 .brand{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink);font-weight:800;font-size:15px;white-space:nowrap}
 .brand img{width:28px;height:28px;border-radius:8px}
+.home-btn{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 14px 6px 10px;border-radius:999px;border:1px solid var(--line);
+  background:var(--card);box-shadow:var(--shadow);color:var(--navy);font-weight:700;font-size:14px;text-decoration:none;white-space:nowrap;flex:none}
+.home-btn svg{width:20px;height:20px}
+.menu-bg{position:fixed;inset:0;z-index:40;background:rgba(20,26,38,.28);animation:fadeIn .18s ease}
+.exam-menu{position:fixed;z-index:41;top:calc(env(safe-area-inset-top) + 62px);right:max(12px,calc((100vw - 680px)/2 + 12px));width:min(380px,calc(100vw - 24px));
+  max-height:min(70vh,620px);overflow:auto;overscroll-behavior:contain;background:var(--card);border:1px solid var(--line);border-radius:18px;
+  box-shadow:0 2px 6px rgba(27,42,74,.08),0 18px 44px rgba(27,42,74,.20);padding:8px;animation:menuIn .2s cubic-bezier(.2,.8,.2,1);transform-origin:top right}
+.exam-menu-h{margin:6px 10px 2px;font-weight:800;font-size:15px;color:var(--navy)}
+.exam-menu-g{margin:12px 10px 4px;font-size:12px;font-weight:700;color:var(--sub)}
+.exam-menu-i{display:flex;align-items:center;gap:12px;width:100%;padding:8px 10px;border:0;border-radius:12px;background:none;text-align:left;cursor:pointer;color:var(--ink);font:inherit}
+.exam-menu-i:hover,.exam-menu-i:focus-visible{background:var(--card2);outline:none}
+.exam-menu-i:focus-visible{box-shadow:0 0 0 2px var(--blue) inset}
+.exam-menu-i[aria-current="true"]{background:var(--blue-soft)}
+.exam-menu-i img{flex:none;width:34px;height:34px}
+.exam-menu-t{flex:1;min-width:0;display:flex;flex-direction:column}
+.exam-menu-t b{font-size:14px;color:var(--navy);line-height:1.35}
+@keyframes menuIn{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.exam-menu,.menu-bg{animation:none}}
 .exam-switch{margin-left:auto;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px 6px 14px;border-radius:999px;
   border:1px solid var(--line);background:var(--card);box-shadow:var(--shadow);font-weight:700;font-size:14px;cursor:pointer;max-width:62vw;min-width:0;flex:0 1 auto}
 .exam-switch span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

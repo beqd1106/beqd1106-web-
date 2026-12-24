@@ -1,6 +1,6 @@
 // 資格note Web — ビルドなしの1ページアプリ（hashルーティング）
 // 進捗はこのブラウザの localStorage にだけ保存する（ログイン・同期なし）。
-const DATA_V = "20261224c";
+const DATA_V = "20261224d";
 const STORE_KEY = "shikakunote.web.v1";
 const INTERVALS = [1, 3, 7, 14, 30]; // iOS版と同じ間隔反復
 const SET_SIZE = 5;
@@ -438,11 +438,43 @@ function topbar(mode = "exam", backHref = "#/home", title = "") {
   $("#topbar").innerHTML = `<div class="topbar-in">${
     mode === "back"
       ? `<a class="back" href="${backHref}">${I.back}<span>戻る</span></a><b style="flex:1;text-align:center;font-size:15px;margin-right:56px">${esc(title)}</b>`
-      : `<a class="brand" href="#/home"><img src="icon-96.png" alt="" width="28" height="28">資格note</a>
-         ${e ? `<button class="exam-switch press" id="sw" aria-label="資格を切り替える（今は${esc(e.examShortName)}）"><img src="exams/${e.key}.png" alt="" width="26" height="26"><span>${esc(e.examShortName)}</span>${I.down}</button>` : ""}`
+      : `${e ? `<a class="home-btn press" href="#/home" aria-label="ホームへ">${I.home}<span>ホーム</span></a>` : `<a class="brand" href="#/home"><img src="icon-96.png" alt="" width="28" height="28">資格note</a>`}
+         ${e ? `<button class="exam-switch press" id="sw" aria-haspopup="true" aria-expanded="false" aria-label="資格を切り替える（今は${esc(e.examShortName)}）"><img src="exams/${e.key}.png" alt="" width="26" height="26"><span>${esc(e.examShortName)}</span>${I.down}</button>` : ""}`
   }</div>`;
-  $("#sw")?.addEventListener("click", () => go("#/pick"));
+  $("#sw")?.addEventListener("click", toggleExamMenu);
 }
+// 右上の資格ボタン：その場に資格の一覧を開き、選ぶとその資格のホームへ
+function closeExamMenu() {
+  $("#exam-menu")?.remove(); $("#exam-menu-bg")?.remove();
+  $("#sw")?.setAttribute("aria-expanded", "false");
+  document.removeEventListener("keydown", examMenuKey);
+}
+function examMenuKey(ev) { if (ev.key === "Escape") { closeExamMenu(); $("#sw")?.focus(); } }
+function toggleExamMenu() {
+  if ($("#exam-menu")) return closeExamMenu();
+  const groups = [...new Set(EXAMS.map((x) => x.group))];
+  const bg = document.createElement("div"); bg.id = "exam-menu-bg"; bg.className = "menu-bg";
+  const m = document.createElement("div"); m.id = "exam-menu"; m.className = "exam-menu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", "資格の一覧");
+  m.innerHTML = `<p class="exam-menu-h">資格を切り替える</p>${groups.map((g) => `<p class="exam-menu-g">${esc(g)}</p>${EXAMS.filter((x) => x.group === g).map((x) => `
+    <button class="exam-menu-i" role="menuitem" data-mk="${x.key}" ${S.exam === x.key ? 'aria-current="true"' : ""}>
+      <img src="exams/${x.key}.png" alt="" width="34" height="34" loading="lazy">
+      <span class="exam-menu-t"><b>${esc(x.examShortName)}</b><span class="cap">${x.questionCount}問・レッスン${x.lessonCount}本</span></span>
+      ${S.exam === x.key ? `<span class="tag green">学習中</span>` : ""}
+    </button>`).join("")}`).join("")}`;
+  document.body.append(bg, m);
+  $("#sw").setAttribute("aria-expanded", "true");
+  bg.addEventListener("click", closeExamMenu);
+  document.addEventListener("keydown", examMenuKey);
+  m.querySelectorAll("[data-mk]").forEach((b) => b.addEventListener("click", () => {
+    const k = b.dataset.mk; closeExamMenu();
+    if (k === S.exam) return;
+    S.exam = k; save(); vibrate(); toast(`${EXAMS.find((x) => x.key === k).examShortName} に切り替えました`);
+    go("#/home");
+  }));
+  (m.querySelector('[aria-current="true"]') || m.querySelector("[data-mk]"))?.focus({ preventScroll: true });
+  m.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "center" });
+}
+window.addEventListener("hashchange", closeExamMenu);
 function tabbar(cur) {
   const t = (h, ic, label, k) => `<a class="tab" href="${h}" ${cur === k ? 'aria-current="page"' : ""}><span class="tab-ic">${ic}</span>${label}</a>`;
   $("#tabbar").innerHTML = S.exam ? `<div class="tabbar-in">${t("#/home", I.home, "ホーム", "home")}${t("#/lessons", I.book, "レッスン", "lessons")}${t("#/practice", I.pencil, "演習", "practice")}${t("#/listen", I.head, "聞き流し", "listen")}${t("#/record", I.cal, "記録", "record")}</div>` : "";
