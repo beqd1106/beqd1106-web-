@@ -1256,6 +1256,76 @@ select.aw-in{padding-right:28px}
   .aw-h1{font-size:20px;line-height:26px}
   .aw-gr{border:1px solid #c6c6cd;border-radius:8px}
 }
+/* AWS：本物寄せ 第2段（Cloudscape visual refresh の部品の決まりに合わせる） */
+/* 見出し：コンテナの見出しは heading-l（20/24）、サービス名は太字 */
+.aw-h2{font-size:20px;line-height:24px}
+.aw-sideh b{font-weight:700}
+.aw-mh h2{font-size:20px;line-height:24px}
+/* パンくず：リンクは下線なし（hover で下線）、区切りは灰色の山かっこ */
+.aw-bc .aw-link{text-decoration:none}
+.aw-bc .aw-link:hover{text-decoration:underline}
+.aw-bc>span:last-child{color:#656871}
+/* 左メニュー：グループ見出しに開閉の三角（本物の展開セクションの形） */
+.aw-sg{display:flex;align-items:center;gap:6px;margin-left:16px;font-weight:700}
+.aw-sg::before{content:"";flex:none;width:12px;height:12px;background:#424650;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 5h8l-4 6z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 5h8l-4 6z'/%3E%3C/svg%3E") center/contain no-repeat}
+.aw-nl.on{color:#006ce0}
+/* 状態の表示（Status indicator）：16px のアイコン＋同じ色の文字 */
+.aw-st{gap:6px}
+.aw-st svg{flex:none;stroke-width:2.2}
+.aw-st-warn{color:#855900}
+/* 表：見出しのセルの間に短い縦線、行の線は薄い灰色 */
+.aw-tbl th{position:sticky}
+.aw-tbl th:not(:last-child):not(.aw-sel)::after{content:"";position:absolute;right:0;top:50%;width:1px;height:16px;margin-top:-8px;background:#c6c6cd}
+.aw-tbl td{color:#0f141a}
+.aw-row.on td{background:#f0fbff}
+/* ラジオ・チェックボックス：本物の形（灰色の2px枠、選ぶと青） */
+.aw input[type="radio"],.aw input[type="checkbox"]{-webkit-appearance:none;appearance:none;flex:none;width:16px;height:16px;margin:2px 0 0;border:2px solid #8c8c94;background:#fff;cursor:pointer;display:inline-grid;place-content:center;transition:border-color .15s,background-color .15s}
+.aw input[type="radio"]{border-radius:50%}
+.aw input[type="checkbox"]{border-radius:4px}
+.aw input[type="radio"]:checked{border:5px solid #006ce0}
+.aw input[type="checkbox"]:checked{border-color:#006ce0;background:#006ce0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat}
+.aw input[type="radio"]:disabled,.aw input[type="checkbox"]:disabled{border-color:#d1d1d6;background-color:#ebebf0;cursor:not-allowed}
+.aw input[type="radio"]:checked:disabled{border-color:#b4b4bb;background:#fff}
+.aw input[type="radio"]:focus-visible,.aw input[type="checkbox"]:focus-visible{outline:2px solid #006ce0;outline-offset:2px}
+.aw-sel input,.aw-chk input{margin:0}
+.aw-tile.off b,.aw-tile.off small{color:#b4b4bb}
+/* 入力欄：見本の文字は斜体の灰色、選択欄は本物と同じ下向きの山かっこ */
+.aw-in::placeholder{color:#656871;font-style:italic;opacity:1}
+.aw-in:hover:not(:focus):not(:disabled){border-color:#424650}
+.aw-in:disabled{background:#ebebf0;border-color:#ebebf0;color:#b4b4bb}
+.aw select.aw-in,.aw-region select{-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23424650' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:16px;padding-right:34px}
+.aw-region select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23dedee3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-color:#161d26;padding-left:4px;padding-right:26px;background-position:right 4px center}
+.aw-region select:disabled{background-image:none;padding-right:6px}
+textarea.aw-in{line-height:20px;padding:6px 12px}
+/* お知らせ（Alert）：左に丸い i / 三角のアイコン */
+.aw-info{position:relative;padding:8px 16px 8px 44px;color:#0f141a}
+.aw-info::before{content:"";position:absolute;left:16px;top:10px;width:16px;height:16px;background:#006ce0;-webkit-mask:var(--aw-ic) center/contain no-repeat;mask:var(--aw-ic) center/contain no-repeat;--aw-ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='none' stroke='%23000' stroke-width='2'/%3E%3Cpath d='M8 7v4.5M8 4.5v.1' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")}
+.aw-info.warn{border-left-width:2px}
+.aw-info.warn::before{background:#855900;--aw-ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5L1 14.5h14z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M8 6.5v3.5M8 12v.1' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")}
+/* フォーム内の区切り見出し：本物の「コンテナが分かれる」雰囲気（太い区切り＋見出し） */
+.aw-fcard .aw-sh{margin:28px -20px 16px;padding:20px 20px 0;border-top:1px solid #ebebf0;font-size:18px;line-height:22px}
+/* ウィザードの左の手順：これからの手順は薄い灰色、済んだ手順は青いリンク */
+.aw-steps li>span{color:#8c8c94}
+.aw-steps li.cur>span{color:#0f141a}
+.aw-steps li.done>button{text-decoration:none}
+.aw-steps li.done>button:hover{text-decoration:underline;color:#002b66}
+.aw-steps small{margin-bottom:2px}
+.aw-stepm{font-size:12px;font-weight:400;color:#656871}
+/* 下のボタン列：キャンセルは文字だけのリンクボタン */
+.aw-actions{gap:8px;align-items:center}
+#aw-cancel{color:#006ce0;padding:4px 12px}
+#aw-cancel:hover{background:#f0fbff;color:#002b66}
+/* ダイアログ：本物の影 */
+.aw-mbox{box-shadow:0 4px 20px 1px rgba(0,7,22,.1)}
+.aw-pop{border-radius:8px;border:2px solid #c6c6cd;box-shadow:0 4px 20px 1px rgba(0,7,22,.1)}
+.aw-pop button:hover,.aw-pop button:focus-visible{background:#f3f3f7}
+/* 詳細の見出しの下の区切り・キーと値 */
+.aw-kv{gap:16px 32px}
+.aw-kv dt{margin-bottom:2px}
+@media (max-width:640px){
+  .aw-fcard .aw-sh{margin:24px -14px 14px;padding:16px 14px 0}
+  .aw-h2{font-size:18px;line-height:22px}
+}
 /* コード（「```」で囲んだ部分）：等幅・字下げそのまま・長い行は横スクロール */
 pre.code{margin:var(--s2,8px) 0;padding:12px 14px;background:rgba(20,30,50,.05);border:1px solid rgba(20,30,50,.10);border-radius:10px;overflow-x:auto;white-space:pre;font:400 14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono",monospace;color:var(--ink);font-weight:400;-webkit-overflow-scrolling:touch}
 pre.code code{font:inherit}

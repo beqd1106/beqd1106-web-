@@ -88,7 +88,9 @@ const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || "").trim())
 const isInt = (s) => /^\d+$/.test(String(s ?? "").trim());
 function persist() { S.touched = true; const j = JSON.stringify(S); try { localStorage.setItem(saveKey, j); } catch {} HIST.push(j); }
 function toast(msg) { const t = root.querySelector("#aw-toast"); if (!t) return; t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600); }
-const badge = (text, kind = "ok") => `<span class="aw-st aw-st-${kind}">${ico(kind === "ok" ? IC.ok : kind === "ng" ? IC.ng : "M12 12h.01", 13)}${esc(text)}</span>`;
+// 状態の表示：本物（Cloudscape の Status indicator）と同じく、丸にチェック・丸にバツ・三角にびっくりの形
+const ST_IC = { ok: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.7 2.7L16 9.5", ng: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6", warn: "M12 3.5L2.5 20h19zM12 10v4.5M12 17.5h.01" };
+const badge = (text, kind = "ok") => `<span class="aw-st aw-st-${kind}">${ico(ST_IC[kind] || ST_IC.warn, 16)}${esc(text)}</span>`;
 const kv = (rows) => `<dl class="aw-kv">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v === "" || v == null ? "-" : v}</dd></div>`).join("")}</dl>`;
 const mini = (head, rows, empty = "ありません") => `<div class="aw-tw"><table class="aw-tbl aw-mini"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="aw-empty">${esc(empty)}</td></tr>`}</tbody></table></div>`;
 const routeStatus = (rt, r) => r.target === "local" || S.vpc.igws.some((g) => g.id === r.target && g.vpc === rt.vpc) || S.vpc.nats.some((n) => n.id === r.target) || S.vpc.endpoints.some((e) => e.id === r.target) || S.vpc.peerings.some((p) => p.id === r.target && p.status === "active") || (S.vpc.tgwAtts || []).some((a) => a.tgw === r.target && a.vpc === rt.vpc) ? badge("アクティブ") : badge("ブラックホール", "ng");
