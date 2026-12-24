@@ -773,7 +773,7 @@ details.more{margin-top:var(--s4)}
 /* ===== 操作トレーニング：AWS（マネジメントコンソール風の練習用シミュレーター・中は常にライト表示） ===== */
 .aw{--a-nav:#1B2A4A;--a-nav2:#2A3D63;--a-bg:#F6F4EF;--a-card:#fff;--a-line:#E3DED3;--a-line2:#C9C2B4;--a-ink:#29303A;--a-sub:#6B6458;--a-blue:#1F6FE0;--a-blue-soft:#EEF4FE;--a-orange:#F39220;--a-red:#C7402D;--a-red-soft:#FCEBE7;--a-green:#1F8A52;--a-green-soft:#E3F4EA;--a-warn:#9A5B00;
   color-scheme:light;position:relative;height:100%;display:flex;flex-direction:column;background:var(--a-bg);color:var(--a-ink);font-family:"Noto Sans JP",system-ui,-apple-system,"Hiragino Sans",sans-serif;font-size:14px;line-height:1.6}
-.aw button,.aw input,.aw select,.aw textarea{font:inherit;color:inherit}
+:where(.aw) button,:where(.aw) input,:where(.aw) select,:where(.aw) textarea{font:inherit;color:inherit}
 .aw .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .aw :focus-visible{outline:3px solid #2D7FF0;outline-offset:2px}
 .aw-top{flex:none;position:relative;display:flex;align-items:center;gap:8px;height:48px;padding:0 12px;background:var(--a-nav);color:#fff}
