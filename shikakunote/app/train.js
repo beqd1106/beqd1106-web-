@@ -1,7 +1,8 @@
 // 操作トレーニング（Dify）— ワークフロー編集画面の配置・用語・操作の流れを再現した練習用エディタ。
 // 他社のロゴ・画像は使わない（配置・配色の雰囲気・用語を合わせる）。お題と採点は train_dify_tasks.js。
 // つなぐ：ノード右端の「＋」→ブロックを選ぶと、そのノードの後ろに追加されてつながる。丸どうしのクリックでもつなげる。
-import { TASKS } from "./train_dify_tasks.js?v=4";
+// 左下の「＋ブロック」から足したブロックは、本物と同じく自動ではつながない（選んでいるブロックの近くの空いた場所に置く）。
+import { TASKS } from "./train_dify_tasks.js?v=5";
 import { createNav, stepsHtml, barHtml, navOn, setNavOn, describe, nowHtml, oopsHtml } from "./train_nav.js?v=6";
 import { bindKeys, createHistory, mod, typing, MODK, touchOnly } from "./train_keys.js?v=3";
 let NAV = null, listOpen = false;
@@ -30,7 +31,9 @@ const MODELS = ["高精度モデル", "高速モデル"];
 
 /* ---------- 状態 ---------- */
 const runL = () => (task?.app === "chatflow" ? "プレビュー" : "テスト実行");
-let G, task, root, saveKey, sel = null, linkFrom = null, panel = null, zoom = 1, selector = null, lastRun = null;
+let G, task, root, saveKey, sel = null, linkFrom = null, panel = null, zoom = 1, selector = null, lastRun = null, sheetMin = false;
+// スマホ（下から出るパネル）かどうか
+const isSheet = () => window.matchMedia("(max-width:640px)").matches;
 // お題のカードと重ならない位置から始める
 const START = { x: 80, y: 340 };
 function newGraph() { return { nodes: [{ id: "n_start", type: "start", ...START, cfg: { fields: [] } }], edges: [] }; }
@@ -104,6 +107,8 @@ function portXY(n, port) {
 function drawEdges() {
   const svgEl = root.querySelector(".dx-edges"), inner = root.querySelector(".dx-inner");
   let mx = 0, my = 0; G.nodes.forEach((n) => { mx = Math.max(mx, n.x + NODE_W + 200); my = Math.max(my, n.y + 260); });
+  // 設定パネルを開いている間は、パネルの下に隠れた部分までスクロールできるよう、その分だけ広げる
+  if (panel) { if (isSheet()) my += 520 / zoom; else mx += 440 / zoom; }
   inner.style.width = Math.max(mx, 1400) + "px"; inner.style.height = Math.max(my, 900) + "px"; inner.style.transform = `scale(${zoom})`;
   svgEl.setAttribute("width", inner.style.width); svgEl.setAttribute("height", inner.style.height);
   svgEl.innerHTML = G.edges.map((e, i) => {
@@ -127,7 +132,7 @@ function render() {
         <button class="dx-btn dx-primary" id="dx-pub">公開する${svg("M6 9l6 6 6-6", 12)}</button>
       </div>
     </header>
-    <div class="dx-body">
+    <div class="dx-body ${panel ? "pn-open" : ""} ${panel && sheetMin ? "pn-min" : ""}">
       <div class="dx-canvas" id="dx-cv"><div class="dx-inner"><svg class="dx-edges"></svg>${G.nodes.map(nodeHTML).join("")}</div></div>
       <div class="dx-guide ${task._fold ? "fold" : ""}">
         <button class="dx-gh" id="dx-gfold"><b>お題 ${TASKS.indexOf(task) + 1}/${TASKS.length}：${esc(task.title)}</b><span class="dx-gprog" id="dx-gprog">${okN}/${checks.length}</span>${svg(task._fold ? "M6 9l6 6 6-6" : "M18 15l-6-6-6 6", 14)}</button>
@@ -148,6 +153,7 @@ function render() {
   </div>`;
   drawEdges(); bind();
   if (panel === "run") openRun(); else if (panel && sel) openSettings(sel);
+  syncSheet();
   if (selector) openSelector(selector);
   updateCoach();
   if (!seenIntro()) showIntro();
@@ -254,13 +260,13 @@ function updateCoach() {
   if (oops && on) { const u = box.querySelector(".tn-undo"); root.querySelectorAll(".dx-hl").forEach((e) => e.classList.remove("dx-hl")); u.classList.add("dx-hl"); window.__trNav = { el: u, say: "まちがえたら、ここで1つ前に戻せます" }; NAV?.point(u, "まちがえたら、ここで1つ前に戻せます"); return; }
   root.querySelectorAll(".dx-hl").forEach((e) => e.classList.remove("dx-hl"));
   window.__trNav = tgt ? { el: tgt, say, act: (smart || sel2)?.act } : null;
-  if (tgt) { tgt.classList.add("dx-hl"); if (tgt.closest(".dx-canvas")) tgt.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); NAV?.point(tgt, say); } else NAV?.clear();
+  if (tgt) { tgt.classList.add("dx-hl"); if (tgt.closest(".dx-canvas")) reveal(tgt); NAV?.point(tgt, say); } else NAV?.clear();
 }
 
 /* ---------- 操作 ---------- */
 function bind() {
   const $ = (q) => root.querySelector(q);
-  $("#dx-run").onclick = () => { panel = "run"; sel = null; render(); };
+  $("#dx-run").onclick = () => { panel = "run"; sel = null; sheetMin = false; render(); };
   $("#dx-pub").onclick = () => toast(lastRun?.all ? "公開しました（練習用なので実際には公開されません）" : "テスト実行ですべての項目をクリアすると公開できます");
   $("#dx-gfold").onclick = () => { task._fold = !task._fold; render(); };
   $("#dx-cancel")?.addEventListener("click", () => { linkFrom = null; render(); });
@@ -268,7 +274,8 @@ function bind() {
   $("#dx-zi").onclick = () => { zoom = Math.min(1.5, +(zoom + 0.1).toFixed(1)); drawEdges(); };
   $("#dx-zo").onclick = () => { zoom = Math.max(0.5, +(zoom - 0.1).toFixed(1)); drawEdges(); };
   $("#dx-fit").onclick = () => { const cv = $("#dx-cv"); const mx = Math.max(...G.nodes.map((n) => n.x + NODE_W)) + 60; zoom = Math.max(0.5, Math.min(1, +(cv.clientWidth / mx).toFixed(2))); drawEdges(); cv.scrollTo(0, 0); };
-  $("#dx-add").onclick = () => { selector = { from: sel || G.nodes[G.nodes.length - 1].id }; openSelector(selector); };
+  // 左下の「＋ブロック」：選んでいるブロック（なければ最後のブロック）の近くに置くだけで、つながない
+  $("#dx-add").onclick = () => { selector = { from: sel || G.nodes[G.nodes.length - 1].id, loose: true }; openSelector(selector); };
   root.querySelectorAll(".dx-edge").forEach((p) => p.addEventListener("click", () => { if (confirmInline("この接続を削除しますか？")) { G.edges.splice(+p.dataset.i, 1); persist(); render(); } }));
   root.querySelectorAll("[data-plus]").forEach((b) => b.addEventListener("click", (ev) => { ev.stopPropagation(); selector = { from: b.dataset.plus }; openSelector(selector); }));
   root.querySelectorAll(".dx-node").forEach((el) => {
@@ -277,7 +284,7 @@ function bind() {
     let sx, sy, ox, oy, moved;
     el.addEventListener("pointerdown", (ev) => { if (ev.target.closest(".dx-port,.dx-plus")) return; sx = ev.clientX; sy = ev.clientY; ox = n.x; oy = n.y; moved = false; el.setPointerCapture(ev.pointerId); });
     el.addEventListener("pointermove", (ev) => { if (sx == null) return; const dx = (ev.clientX - sx) / zoom, dy = (ev.clientY - sy) / zoom; if (!moved && Math.hypot(dx, dy) < 5) return; moved = true; n.x = Math.max(0, ox + dx); n.y = Math.max(0, oy + dy); el.style.left = n.x + "px"; el.style.top = n.y + "px"; drawEdges(); });
-    el.addEventListener("pointerup", () => { if (sx == null) return; sx = null; if (moved) return persist(); if (linkFrom) return connect(linkFrom, n); sel = n.id; panel = "set"; render(); });
+    el.addEventListener("pointerup", () => { if (sx == null) return; sx = null; if (moved) return persist(); if (linkFrom) return connect(linkFrom, n); if (sel !== n.id) sheetMin = false; sel = n.id; panel = "set"; render(); revealNode(n.id); });
   });
 }
 function connect(from, to) {
@@ -287,15 +294,60 @@ function connect(from, to) {
   G.edges.push({ from: a.id, port: from.port, to: to.id });
   linkFrom = null; persist(); render();
 }
-function addAfter(fromId, type) {
+// ブロックの高さ（描画済みなら実際の高さ）
+const nodeH = (m) => root.querySelector(`.dx-node[data-id="${m.id}"]`)?.offsetHeight || 96;
+// (x, y) から下へずらして、ほかのブロックと重ならない位置を探す
+function freeSpot(x, y) {
+  const hit = (yy) => G.nodes.find((m) => x < m.x + NODE_W + 40 && x + NODE_W + 40 > m.x && yy < m.y + nodeH(m) + 32 && yy + 96 + 32 > m.y);
+  for (let k = 0, m; k < 60 && (m = hit(y)); k++) y = m.y + nodeH(m) + 40;
+  return { x, y };
+}
+// link=true：出口の＋から足す（そのブロックの後ろに置いてつなぐ）／false：左下の＋ブロック（近くの空き場所に置くだけ）
+function addAfter(fromId, type, link = true) {
   const from = G.nodes.find((x) => x.id === fromId);
-  const n = { id: "n_" + uid(), type, x: (from?.x ?? 0) + NODE_W + 80, y: from?.y ?? 120, cfg: defaultCfg(type) };
-  // 同じ位置にすでにブロックがあれば少し下へずらす
-  while (G.nodes.some((m) => Math.abs(m.x - n.x) < 40 && Math.abs(m.y - n.y) < 60)) n.y += 110;
+  let spot;
+  if (!from) spot = freeSpot(START.x + NODE_W + 80, START.y);
+  else if (!link && from.type !== "start" && !G.edges.some((e) => e.to === from.id)) spot = freeSpot(from.x, from.y + nodeH(from) + 40); // まだどこにもつながっていないブロックの近く＝その下に並べる
+  else spot = freeSpot(from.x + NODE_W + 80, from.y);
+  const n = { id: "n_" + uid(), type, ...spot, cfg: defaultCfg(type) };
   G.nodes.push(n);
-  if (from && outsOf(from).length === 1) { G.edges = G.edges.filter((e) => !(e.from === from.id && e.port === "out")); G.edges.push({ from: from.id, port: "out", to: n.id }); }
-  sel = n.id; panel = "set"; selector = null; persist(); render();
-  const cv = root.querySelector("#dx-cv"); cv.scrollTo({ left: Math.max(0, n.x * zoom - 80), top: Math.max(0, n.y * zoom - 120), behavior: "smooth" });
+  if (link && from && outsOf(from).length === 1) { G.edges = G.edges.filter((e) => !(e.from === from.id && e.port === "out")); G.edges.push({ from: from.id, port: "out", to: n.id }); }
+  sel = n.id; panel = "set"; selector = null; sheetMin = false; persist(); render();
+  revealNode(n.id);
+}
+// 設定パネルに隠れない見える範囲へ、要素をスクロールで寄せる（本物はキャンバスを動かして選んだブロックを見せる）
+let revealTo = null; // なめらかに動いている途中の行き先（続けて呼ばれても、行き先を基準に計算する）
+function reveal(el) {
+  const cv = root?.querySelector("#dx-cv"); if (!cv || !el) return;
+  const base = revealTo && revealTo.cv === cv && Date.now() < revealTo.until ? revealTo : { l: cv.scrollLeft, t: cv.scrollTop };
+  const c = cv.getBoundingClientRect(), pn = root.querySelector("#dx-panel"), r0 = el.getBoundingClientRect();
+  const ox = base.l - cv.scrollLeft, oy = base.t - cv.scrollTop, r = { left: r0.left - ox, right: r0.right - ox, top: r0.top - oy, bottom: r0.bottom - oy };
+  let right = c.right, bottom = c.bottom;
+  if (pn && !pn.hidden) { const p = pn.getBoundingClientRect(); if (p.top > c.top + 40) bottom = Math.min(bottom, p.top, root.querySelector(".dx-ctrl")?.getBoundingClientRect().top ?? p.top); else right = Math.min(right, p.left); }
+  const m = 24; let dx = 0, dy = 0;
+  if (r.right + m > right) dx = r.right + m - right; if (r.left - dx - m < c.left) dx = r.left - m - c.left;
+  if (r.bottom + m > bottom) dy = r.bottom + m - bottom; if (r.top - dy - m < c.top + 56) dy = r.top - m - c.top - 56;
+  if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2) return;
+  const l = Math.max(0, Math.min(base.l + dx, cv.scrollWidth - cv.clientWidth)), t = Math.max(0, Math.min(base.t + dy, cv.scrollHeight - cv.clientHeight));
+  revealTo = { cv, l, t, until: Date.now() + 500 }; cv.scrollTo({ left: l, top: t, behavior: "smooth" });
+}
+// ブロック本体と右端の＋をまとめて見せる
+function revealNode(id) {
+  const el = root?.querySelector(`.dx-node[data-id="${id}"]`); if (!el) return;
+  const box = document.createElement("span"); box.style.cssText = `position:absolute;left:-8px;top:-8px;width:${NODE_W + 40}px;height:${el.offsetHeight + 16}px;pointer-events:none`;
+  el.appendChild(box); reveal(box); box.remove();
+}
+// スマホのパネルの高さを、左下の操作バーを持ち上げる量として渡す
+function syncSheet() {
+  const body = root?.querySelector(".dx-body"), pn = root?.querySelector("#dx-panel"); if (!body || !pn) return;
+  body.style.setProperty("--pnh", pn.hidden ? "0px" : pn.offsetHeight + "px");
+}
+// パネル上の取っ手：スマホでは押すとたたむ／ひろげる
+const sheetBar = () => `<button class="dx-grab" data-grab aria-label="${sheetMin ? "パネルをひろげる" : "パネルをたたむ"}" aria-expanded="${!sheetMin}"><span></span></button>`;
+const minBtn = () => `<button class="dx-icon dx-minbtn" data-grab aria-label="${sheetMin ? "パネルをひろげる" : "パネルをたたむ"}" title="${sheetMin ? "ひろげる" : "たたむ"}">${svg(sheetMin ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6")}</button>`;
+function bindSheet(pn) {
+  pn.querySelectorAll("[data-grab]").forEach((b) => (b.onclick = () => { sheetMin = !sheetMin; render(); }));
+  if (sheetMin) pn.querySelector(".dx-pnh")?.addEventListener("click", (ev) => { if (!ev.target.closest("button")) { sheetMin = false; render(); } });
 }
 
 /* ---------- 本物と同じショートカット（Dify 1.21.0 の workflow/shortcuts/definitions.ts） ---------- */
@@ -370,7 +422,7 @@ function openSelector(st) {
   const inp = pop.querySelector("#dx-q"); inp.oninput = () => { st.q = inp.value; openSelector(st); const i = root.querySelector("#dx-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
   pop.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { st.tab = b.dataset.tab; openSelector(st); }));
   pop.querySelector("[data-x]").onclick = () => { selector = null; pop.hidden = true; };
-  pop.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => addAfter(st.from, b.dataset.t)));
+  pop.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => addAfter(st.from, b.dataset.t, !st.loose)));
   updateCoach();
 }
 
@@ -413,12 +465,13 @@ function openSettings(id) {
     + sec("認証", sel1("dx-ha", c.auth, ["なし", "APIキー（Bearer）"], "認証を選択"))
     + sec("エラー処理", sel1("dx-he", c.onError, ["なし", "デフォルト値", "失敗分岐"], "選択") + (c.onError === "デフォルト値" ? `<input class="dx-in" id="dx-hf" style="margin-top:8px" value="${esc(c.fallback)}" placeholder="body のデフォルト値">` : ""), "なし＝失敗でワークフロー全体が停止／デフォルト値＝決めた値で続行／失敗分岐＝別の道へ");
   const nexts = G.edges.filter((e) => e.from === n.id).map((e) => esc(TYPES[G.nodes.find((y) => y.id === e.to)?.type]?.name || "")).join("、");
-  pn.innerHTML = `<div class="dx-pnh">${icoTile(n.type, 28)}<b>${esc(t.name)}</b><span style="flex:1"></span>
-      ${n.type !== "start" ? `<button class="dx-icon" id="dx-del" title="削除">${trash}</button>` : ""}<button class="dx-icon" data-close aria-label="閉じる">${x}</button></div>
+  pn.innerHTML = `${sheetBar()}<div class="dx-pnh">${icoTile(n.type, 28)}<b>${esc(t.name)}</b><span style="flex:1"></span>
+      ${n.type !== "start" ? `<button class="dx-icon" id="dx-del" title="削除">${trash}</button>` : ""}${minBtn()}<button class="dx-icon" data-close aria-label="閉じる">${x}</button></div>
     <div class="dx-ptabs"><button class="on">設定</button><button disabled title="テスト実行後に表示">最後の実行</button></div>
     <div class="dx-pb">${body}${outsOf(n).length ? sec("次のステップ", `<div class="dx-sub">${nexts || "このワークフローに次のブロックを追加します（ノード右端の＋）"}</div>`) : ""}</div>`;
   const $ = (q) => pn.querySelector(q), on = (q, ev, fn) => pn.querySelectorAll(q).forEach((el) => el.addEventListener(ev, () => { fn(el); persist(); refreshNode(n); }));
-  $("[data-close]").onclick = () => { sel = null; panel = null; render(); };
+  $("[data-close]").onclick = () => { sel = null; panel = null; sheetMin = false; render(); };
+  bindSheet(pn);
   $("#dx-del")?.addEventListener("click", () => delNode(n.id));
   if (n.type === "start") {
     $("#dx-fadd").onclick = () => { c.fields.push({ name: "", type: "text" }); persist(); render(); };
@@ -445,7 +498,7 @@ function openSettings(id) {
     on("#dx-hm", "change", (el) => { c.method = el.value; }); bindPrompt("dx-hu", n, "url");
     on("#dx-ha", "change", (el) => { c.auth = el.value; }); on("#dx-he", "change", (el) => { c.onError = el.value; render(); }); on("#dx-hf", "input", (el) => { c.fallback = el.value; });
   }
-  updateCoach();
+  syncSheet(); updateCoach();
 }
 
 /* ---------- テスト実行パネル（入力 → 結果／採点／トレース） ---------- */
@@ -481,10 +534,11 @@ function openRun() {
       : `<div class="dx-trace">${lastRun.trace.map((r) => `<div class="dx-tr ${r.ok ? "" : "ng"}">${icoTile(r.type, 20)}<div style="flex:1;min-width:0"><b>${esc(r.name)}</b><div class="dx-sub">${esc(r.msg)}</div></div><span class="dx-ms">${r.ms}ms</span><span class="dx-st">${r.ok ? check : cross}</span></div>`).join("")}</div>`}
       <button class="dx-btn dx-wide" id="dx-reset" style="margin-top:12px">このお題を最初からやり直す</button>`;
   }
-  pn.innerHTML = `<div class="dx-pnh"><b>${runL()}</b><span style="flex:1"></span><button class="dx-icon" data-close aria-label="閉じる">${cross}</button></div>
+  pn.innerHTML = `${sheetBar()}<div class="dx-pnh"><b>${runL()}</b><span style="flex:1"></span>${minBtn()}<button class="dx-icon" data-close aria-label="閉じる">${cross}</button></div>
     <div class="dx-pb">${sec("入力", inputs.length ? inputs.map(([k, v]) => `<label class="dx-lab2">${esc(k)}</label><input class="dx-in" value="${esc(v)}" readonly>`).join("") : `<div class="dx-empty">ユーザー入力に入力フィールドがありません</div>`)}
       <button class="dx-btn dx-primary dx-wide" id="dx-start">${svg("M7 4l13 8-13 8z", 12, true)}実行を開始</button>${res}</div>`;
-  pn.querySelector("[data-close]").onclick = () => { panel = null; render(); };
+  pn.querySelector("[data-close]").onclick = () => { panel = null; sheetMin = false; render(); };
+  bindSheet(pn);
   pn.querySelector("#dx-start").onclick = () => {
     const checks = task.checks(api(G)), okN = checks.filter((c) => c.ok).length, all = okN === checks.length;
     lastRun = { checks, okN, all, trace: traceRows(), view: "result" };
@@ -494,7 +548,7 @@ function openRun() {
   pn.querySelectorAll("[data-rv]").forEach((b) => (b.onclick = () => { lastRun.view = b.dataset.rv; openRun(); }));
   pn.querySelector("#dx-next")?.addEventListener("click", () => openTask(next));
   pn.querySelector("#dx-reset")?.addEventListener("click", () => { G = newGraph(); sel = null; linkFrom = null; lastRun = null; persist(); render(); });
-  updateCoach();
+  syncSheet(); updateCoach();
 }
 
 /* ---------- 小物 ---------- */
@@ -502,7 +556,7 @@ let toastT, pend = 0;
 function toast(m) { const t = document.getElementById("toast"); if (!t) return; t.textContent = m; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
 function confirmInline(m) { const now = Date.now(); if (now - pend < 2500) { pend = 0; return true; } pend = now; toast(m + "（もう一度クリックで削除）"); return false; }
 function openTask(t) {
-  task = t; saveKey = "shikakunote.train." + t.id; listOpen = false; NAV?.reset(); sel = null; linkFrom = null; panel = null; selector = null; lastRun = null; zoom = 1;
+  task = t; saveKey = "shikakunote.train." + t.id; listOpen = false; NAV?.reset(); sel = null; linkFrom = null; panel = null; selector = null; lastRun = null; zoom = 1; sheetMin = false;
   try { G = JSON.parse(localStorage.getItem(saveKey)) || newGraph(); } catch { G = newGraph(); }
   relayout();
   HIST.reset(JSON.stringify(G)); oops = null; prevCk = null; earned = new Set(); clip = null;
