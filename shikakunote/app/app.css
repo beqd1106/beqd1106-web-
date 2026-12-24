@@ -1073,6 +1073,132 @@ textarea.aw-in{resize:vertical}
 .dx-ptabs button.on,.dx-tabs button.on{border-bottom-color:#0033FF}
 .dx-bi:hover:not(:disabled){background:rgba(200,206,218,.2)}
 .dx-search{background:rgba(200,206,218,.25)}
+/* Dify 第2段：公開ソース（web/app/components/workflow・packages/dify-ui の light テーマ）と部品ごとに突き合わせ */
+.dx{--sh-xs:0 1px 2px rgba(16,24,40,.05);--sh-md:0 4px 8px -2px rgba(16,24,40,.1),0 2px 4px -2px rgba(16,24,40,.06);--sh-lg:0 12px 16px -4px rgba(16,24,40,.08),0 4px 6px -2px rgba(16,24,40,.03);--sh-xl:0 20px 24px -4px rgba(16,24,40,.08),0 8px 8px -4px rgba(16,24,40,.03);--line:#D0D5DC;--handle:#085AFC;--t3:#676F83;--t2:#354052}
+/* 上の帯：本物は白い帯ではなく、キャンバスの上に浮いている（上から下へ薄くなる幕） */
+.dx-head{background:linear-gradient(180deg,#F9FAFB 0%,rgba(242,244,247,.4) 100%),radial-gradient(circle,rgba(133,133,173,.15) 1px,transparent 1.3px) 0 0/14px 14px,#F2F4F7;border-bottom:0}
+.dx-appic{width:28px;height:28px;border-radius:8px;border:.5px solid rgba(16,24,40,.08);background:#fff;box-shadow:var(--sh-xs)}
+.dx-appname{font-size:13px;color:var(--g900)}
+.dx-type{background:rgba(16,24,40,.04);color:var(--t3);font-size:11px;font-weight:500;border-radius:5px}
+.dx-btn{height:32px;padding:0 14px;border:.5px solid rgba(16,24,40,.14);font-weight:500;font-size:13px;box-shadow:var(--sh-xs)}
+.dx-head #dx-run{color:#0033FF;padding:0 10px;gap:4px}
+.dx-head #dx-run svg{width:14px;height:14px}
+.dx-head #dx-run:hover{background:rgba(0,51,255,.08)}
+.dx-primary{border-color:rgba(16,24,40,.04)}
+.dx-primary:disabled{background:rgba(0,51,255,.14);color:rgba(255,255,255,.6)!important}
+/* ノード：rounded-2xl・shadow-xs・hover で shadow-lg・選択は #0033FF の1本線 */
+.dx-node{background:#FCFCFD;border:1px solid transparent;border-radius:16px;box-shadow:var(--sh-xs);padding-bottom:4px}
+.dx-node:hover{box-shadow:var(--sh-lg)}
+.dx-node.sel{border-color:#0033FF;box-shadow:var(--sh-xs)}
+.dx-node.sel:hover{box-shadow:var(--sh-lg)}
+.dx-nh{padding:12px 12px 8px;gap:8px}
+.dx-nh b{font-size:13px;line-height:16px;font-weight:600;text-transform:uppercase;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dx-ico{border:.5px solid rgba(255,255,255,.02)}
+.dx-nh .dx-ico{border-radius:8px!important;box-shadow:var(--sh-md)!important}
+.dx-nb{padding:0 12px 4px;gap:2px}
+.dx-row{min-height:24px;height:24px;padding:0 4px;border-radius:6px;background:#F2F4F7}
+.dx-cls{min-height:24px;padding:0 6px;border-radius:6px}
+.dx-text{padding:4px 6px;border-radius:6px;line-height:20px;color:var(--t2)}
+.dx-nb .dx-row .dx-var{height:auto;padding:0;border:0;background:none;color:var(--t2);font-size:12px;gap:4px}
+.dx-nb .dx-row .dx-var i{color:#0033FF}
+.dx-nb .dx-row>.dx-sub{font-size:10px;line-height:12px;text-transform:uppercase;color:var(--t3)}
+.dx-nb .dx-cls .dx-sub{font-size:12px;color:var(--t2)}
+.dx-model,.dx-kb{font-weight:500;color:var(--t2)}
+.dx-method{background:#875BF7;border-radius:4px;font-size:10px;line-height:16px}
+.dx-empty{color:var(--t3)}
+/* 入口・出口：本物は丸ではなく、つながると 2×8px の青い縦線。つながる前は白い小さな丸（押せる目印）を出す */
+span.dx-in{left:-3px;top:20px;width:2px;height:8px;border-radius:0;background:var(--handle);opacity:0}
+span.dx-in.cn{opacity:1}
+.dx-port{width:16px;height:16px;border:0;border-radius:0;background:transparent;box-shadow:none}
+.dx-port::after{content:"";position:absolute;right:6px;top:4px;width:2px;height:8px;background:var(--handle);transition:transform .15s}
+.dx-port:not(.cn)::after{right:3px;top:3px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1.5px var(--handle)}
+.dx-port:hover::after{transform:scale(1.25)}
+.dx-port.on::after{background:#F79009;box-shadow:none;width:10px;height:10px;right:3px;top:3px;border-radius:50%}
+.dx-port-main{right:-9px;top:16px}
+.dx-port-c{right:-21px;top:50%;margin-top:-8px}
+/* ＋：本物は出口に重なる 16px の青い丸（中は 10px の＋） */
+.dx-plus{right:-30px;top:16px;width:16px;height:16px;background:#0033FF;box-shadow:var(--sh-xs)}
+.dx-plus svg{width:10px;height:10px}
+.dx-plus:hover{background:#002CDE}
+@media (hover:none){.dx-plus{width:20px;height:20px;top:14px;right:-32px}}
+/* つなぐ線：太さ2・#D0D5DC、選択中は #085AFC */
+.dx-edge{stroke:var(--line);stroke-width:2}
+.dx-edge:hover,.dx-edge.hl{stroke:var(--handle)}
+/* 左下の操作バー：actionbar（角丸8・0.5px の線・shadow-lg・アイコンは tertiary） */
+.dx-ctrl{padding:2px;gap:0;border:.5px solid rgba(16,24,40,.04);border-radius:8px;background:rgba(255,255,255,.95);box-shadow:var(--sh-lg);backdrop-filter:blur(5px)}
+.dx-ctrl button{width:32px;height:32px;border-radius:8px;color:var(--t3)}
+.dx-ctrl button:hover{background:rgba(0,0,0,.05);color:var(--t2)}
+.dx-ctrl #dx-zoom{min-width:40px;font-size:13px;font-weight:500;color:var(--t3)}
+.dx-sep{width:1px;height:14px;background:rgba(16,24,40,.08);margin:0 2px}
+.dx-ctrl .dx-addbtn{width:auto;padding:0 10px;gap:4px;font-weight:500;background:rgba(0,51,255,.08);color:#0033FF}
+.dx-ctrl .dx-addbtn:hover{background:rgba(0,51,255,.12);color:#0033FF}
+/* ブロックを選ぶメニュー：幅400・角丸12・タブは上（灰色の帯の上に白く持ち上がる）・検索はその下 */
+.dx-pop{width:min(400px,calc(100% - 24px))}
+.dx-pop-in{border:.5px solid rgba(16,24,40,.08);border-radius:12px;box-shadow:var(--sh-lg)}
+.dx-tabs{gap:2px;padding:4px 4px 0;background:#F2F4F7;border-bottom:0}
+.dx-tabs button{height:32px;padding:0 12px;border:0;border-radius:8px 8px 0 0;font-size:13px;font-weight:500;color:var(--t3)}
+.dx-tabs button.on{background:#fff;color:#0033FF}
+.dx-tabs .dx-x{margin-left:auto;width:32px;padding:0;display:grid;place-items:center;border-radius:8px}
+.dx-tabs .dx-x:hover{background:rgba(200,206,218,.2)}
+.dx-search{margin:8px;height:32px;padding:0 8px;border-radius:8px;color:#98A2B2}
+.dx-search input::placeholder{color:#98A2B2}
+.dx-blist{padding:0 4px 4px;max-height:min(52vh,480px)}
+.dx-bg{display:flex;align-items:flex-start;height:22px;padding:4px 12px 0;margin-top:4px;font-size:12px;line-height:16px;font-weight:500;color:var(--t3)}
+.dx-bi{height:32px;padding:0 12px;border-radius:8px;font-size:14px;color:var(--t2)}
+.dx-bi .dx-ico{width:20px!important;height:20px!important;border-radius:6px;box-shadow:var(--sh-xs)}
+.dx-bi .dx-ico svg{width:14px;height:14px}
+.dx-bi:disabled{color:var(--t3)!important;opacity:.6}
+/* 右の設定パネル：角丸16・0.5px の線・shadow-lg、見出し 16px、項目名は 13px 太字の大文字表記 */
+.dx-panel{border:.5px solid rgba(16,24,40,.08);border-radius:16px;box-shadow:var(--sh-lg);overflow:hidden}
+.dx-pnh{padding:16px 16px 4px;gap:4px}
+.dx-pnh .dx-ico{width:24px!important;height:24px!important;border-radius:8px;margin-right:4px;box-shadow:var(--sh-md)}
+.dx-pnh .dx-ico svg{width:16px;height:16px}
+.dx-pnh b{font-size:16px;line-height:24px;font-weight:600}
+.dx-icon{width:28px;height:28px;border-radius:6px;color:var(--t3)}
+.dx-icon:hover{background:rgba(200,206,218,.2);color:var(--t2)}
+.dx-ptabs{gap:0;padding:0 16px;border-bottom:.5px solid rgba(16,24,40,.08)}
+.dx-ptabs button{margin-right:24px;padding:12px 0 10px;font-size:13px;line-height:18px;font-weight:600;color:var(--t3);border-bottom-width:2px}
+.dx-ptabs button.on{color:var(--g900);border-bottom-color:#0033FF}
+.dx-pb{padding:8px 16px 16px}
+.dx-sec{padding:8px 0 12px;border-bottom:.5px solid rgba(16,24,40,.08)}
+.dx-sec:last-child{border-bottom:0}
+.dx-lab{height:24px;margin-bottom:4px;font-size:13px;font-weight:600;text-transform:uppercase;color:var(--t2)}
+.dx-lab2{font-size:12px;font-weight:500;color:var(--t2)}
+.dx-tip{width:14px;height:14px;background:none;border:1.2px solid rgba(16,24,40,.3);color:rgba(16,24,40,.3);font-size:9px;font-weight:700}
+.dx input.dx-in,.dx select.dx-in{height:32px;padding:0 12px;border-radius:8px;font-size:13px}
+.dx-prompt{border:2px solid transparent;border-radius:9px;background:rgba(200,206,218,.25);margin-bottom:8px}
+.dx-prompt:focus-within{background:linear-gradient(#fff,#fff) padding-box,linear-gradient(90deg,#0BA5EC,#0033FF) border-box;border-color:transparent}
+.dx-ph{padding:4px 8px 0 10px}
+.dx-ph b{font-size:12px;line-height:18px;font-weight:600;text-transform:uppercase;color:var(--t2)}
+.dx-ph .dx-sub{font-size:12px;color:var(--t3)}
+.dx-ins{height:22px;padding:0 6px;border-radius:5px;font-weight:500}
+.dx-ins:hover{background:rgba(0,51,255,.08)}
+.dx-ta{padding:4px 10px 8px;line-height:20px}
+.dx-addrow{height:32px;border:0;border-radius:8px;background:#F2F4F7;color:var(--t2);font-weight:500}
+.dx-addrow:hover{background:#E9EBF0;color:var(--t2)}
+.dx-clsed{border:.5px solid rgba(16,24,40,.08);border-radius:10px;background:#fff;box-shadow:var(--sh-xs)}
+.dx-var{height:22px;border:.5px solid rgba(16,24,40,.08);border-radius:6px;background:#fff;box-shadow:var(--sh-xs);color:var(--t2)}
+.dx-var i{color:#0033FF}
+/* テスト実行パネル：shadow-xl、タブは13px太字、状態は STATUS 表示のカード、トレースは角丸10のカード */
+#dx-panel:has(#dx-start){box-shadow:var(--sh-xl)}
+.dx-rtabs{margin-top:16px;padding:0;border-bottom:.5px solid rgba(16,24,40,.04)}
+.dx-status{position:relative;flex-wrap:wrap;padding:24px 12px 10px;border:1px solid;border-radius:8px;box-shadow:var(--sh-xs);font-size:12px;letter-spacing:.02em}
+.dx-status::before{content:"STATUS";position:absolute;left:12px;top:8px;font-size:10px;line-height:12px;font-weight:500;color:var(--t3);letter-spacing:.04em}
+.dx-status.ok{background:#ECFDF3;border-color:rgba(23,178,106,.5);color:#079455}
+.dx-status.ng{background:#FEF3F2;border-color:rgba(240,68,56,.5);color:#D92D20}
+.dx-status span{color:var(--t2);font-weight:500}
+.dx-checks .ok b{color:var(--t3)}
+.dx-tr{padding:8px 10px;border:.5px solid rgba(16,24,40,.08);border-radius:10px;background:#fff;box-shadow:var(--sh-xs)}
+.dx-tr b{font-size:12px;line-height:16px;font-weight:600;text-transform:uppercase;color:var(--g900)}
+.dx-tr .dx-sub{font-size:12px;color:var(--t3)}
+.dx-tr .dx-ico{width:20px!important;height:20px!important;border-radius:6px}
+.dx-ms{font-size:12px;color:var(--t3)}
+@media (max-width:640px){
+  .dx-head{padding:0 8px}
+  .dx-btn{padding:0 10px}
+  .dx-panel{border-radius:16px 16px 0 0;box-shadow:0 -8px 24px -4px rgba(16,24,40,.12)}
+  .dx-pop{top:56px}
+}
 /* WinActor：本物の Ver.7 標準エディタの画面構成に寄せる（NTT-AT 公開資料の画面構成。ロゴ・アイコン画像は使わない） */
 .wa-menu u{text-decoration:underline;text-underline-offset:1px}
 .wa-del{color:#C42B1C !important}.wa-del:disabled{color:#E3A39B !important}
@@ -1389,3 +1515,5 @@ mark.kw.hot:hover{background:linear-gradient(transparent 20%,var(--mkhot) 20%)}
 b.nm{font-weight:800;color:var(--navy);box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--blue) 40%,transparent)}
 mark.kw.nm.hid{font-weight:800}
 mark.kw.hid,mark.kw.hot.hid,mark.kw.hot.hid:hover{background:var(--hide)}
+@media (hover:hover){.dx-port-main:not(.cn):not(.on)::after{opacity:0;transition:opacity .15s}.dx-node:hover .dx-port-main::after,.dx-port-main.dx-hl::after{opacity:1}}
+.dx-btn.dx-primary:hover{background:#002CDE;border-color:rgba(16,24,40,.08)}

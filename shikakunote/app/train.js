@@ -67,11 +67,11 @@ function defaultCfg(t) {
     answer: { text: "" }, output: { vars: [] }, http: { method: "GET", url: "", auth: "なし", onError: "なし", fallback: "" } }[t] || {};
 }
 const persist = () => { const j = JSON.stringify(G); try { localStorage.setItem(saveKey, j); } catch {} const ae = document.activeElement; HIST.push(j, !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)); queueMicrotask(updateCoach); };
-const icoTile = (t, s = 24) => `<span class="dx-ico" style="background:${TYPES[t].color};width:${s}px;height:${s}px">${svg(TYPES[t].icon, Math.round(s * 0.58))}</span>`;
+const icoTile = (t, s = 24) => `<span class="dx-ico" style="background:${TYPES[t].color};width:${s}px;height:${s}px">${svg(TYPES[t].icon, Math.round(s * 0.64))}</span>`;
 const chipVar = (v) => `<span class="dx-var"><i>{x}</i>${esc(v)}</span>`;
 
 /* ---------- ノード ---------- */
-const NODE_W = 240;
+const NODE_W = 240, PORT_Y = 24; // 本物の入口・出口はノード上端から24px（見出しアイコンの中心）
 function nodeBody(n) {
   const c = n.cfg;
   if (n.type === "start") {
@@ -83,7 +83,7 @@ function nodeBody(n) {
   if (n.type === "answer") return c.text ? `<div class="dx-text">${esc(c.text).replace(/\{\{([^}]+)\}\}/g, (_, v) => chipVar(v))}</div>` : `<div class="dx-empty">回答が設定されていません</div>`;
   if (n.type === "output") return c.vars.length ? c.vars.map((v) => `<div class="dx-row"><span class="dx-sub">${esc(v.name || "（名前なし）")}</span>${v.ref ? chipVar(v.ref) : ""}</div>`).join("") : `<div class="dx-empty">出力変数がありません</div>`;
   if (n.type === "http") return `<div class="dx-row"><span class="dx-method">${esc(c.method)}</span><span class="dx-url">${esc(c.url || "URLが未設定です")}</span></div>`;
-  if (n.type === "classifier") return c.classes.map((k, i) => `<div class="dx-cls"><span class="dx-sub">${esc(k.title || "クラス")}</span><button class="dx-port dx-port-c ${linkFrom?.id === n.id && linkFrom.port === "c" + i ? "on" : ""}" data-port="c${i}" aria-label="${esc(k.title)}からつなぐ"></button></div>`).join("");
+  if (n.type === "classifier") return c.classes.map((k, i) => `<div class="dx-cls"><span class="dx-sub">${esc(k.title || "クラス")}</span><button class="dx-port dx-port-c ${linkFrom?.id === n.id && linkFrom.port === "c" + i ? "on" : ""} ${G.edges.some((e) => e.from === n.id && e.port === "c" + i) ? "cn" : ""}" data-port="c${i}" aria-label="${esc(k.title)}からつなぐ"></button></div>`).join("");
   return "";
 }
 function nodeHTML(n) {
@@ -91,15 +91,15 @@ function nodeHTML(n) {
   return `<div data-type="${n.type}" class="dx-node ${sel === n.id ? "sel" : ""} ${linkFrom && linkFrom.id !== n.id ? "dx-target" : ""}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px;width:${NODE_W}px">
     <div class="dx-nh">${icoTile(n.type)}<b>${esc(t.name)}</b></div>
     <div class="dx-nb">${nodeBody(n)}</div>
-    ${n.type !== "start" ? `<span class="dx-in" aria-hidden="true"></span>` : ""}
-    ${single ? `<button class="dx-port dx-port-main ${linkFrom?.id === n.id ? "on" : ""}" data-port="out" aria-label="${esc(t.name)}の出力からつなぐ"></button><button class="dx-plus" data-plus="${n.id}" data-plus-type="${n.type}" aria-label="次のブロックを追加">${svg("M12 5v14M5 12h14", 12)}</button>` : ""}
+    ${n.type !== "start" ? `<span class="dx-in ${G.edges.some((e) => e.to === n.id) ? "cn" : ""}" aria-hidden="true"></span>` : ""}
+    ${single ? `<button class="dx-port dx-port-main ${linkFrom?.id === n.id ? "on" : ""} ${G.edges.some((e) => e.from === n.id && e.port === "out") ? "cn" : ""}" data-port="out" aria-label="${esc(t.name)}の出力からつなぐ"></button><button class="dx-plus" data-plus="${n.id}" data-plus-type="${n.type}" aria-label="次のブロックを追加">${svg("M12 5v14M5 12h14", 10)}</button>` : ""}
   </div>`;
 }
 function portXY(n, port) {
-  const el = root.querySelector(`.dx-node[data-id="${n.id}"]`); if (!el) return [n.x + NODE_W, n.y + 20];
-  if (port === "out") return [n.x + NODE_W, n.y + 20];
+  const el = root.querySelector(`.dx-node[data-id="${n.id}"]`); if (!el) return [n.x + NODE_W, n.y + PORT_Y];
+  if (port === "out") return [n.x + NODE_W, n.y + PORT_Y];
   const p = el.querySelector(`[data-port="${port}"]`); const cls = p?.closest(".dx-cls");
-  return [n.x + NODE_W, n.y + (cls ? cls.offsetTop + cls.offsetHeight / 2 : 20)];
+  return [n.x + NODE_W, n.y + (cls ? cls.offsetTop + cls.offsetHeight / 2 : PORT_Y)];
 }
 function drawEdges() {
   const svgEl = root.querySelector(".dx-edges"), inner = root.querySelector(".dx-inner");
@@ -108,7 +108,7 @@ function drawEdges() {
   svgEl.setAttribute("width", inner.style.width); svgEl.setAttribute("height", inner.style.height);
   svgEl.innerHTML = G.edges.map((e, i) => {
     const a = G.nodes.find((n) => n.id === e.from), b = G.nodes.find((n) => n.id === e.to); if (!a || !b) return "";
-    const [x1, y1] = portXY(a, e.port), x2 = b.x, y2 = b.y + 20, dx = Math.max(40, Math.abs(x2 - x1) / 2);
+    const [x1, y1] = portXY(a, e.port), x2 = b.x, y2 = b.y + PORT_Y, dx = Math.max(40, Math.abs(x2 - x1) / 2);
     return `<path d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}" class="dx-edge ${sel && (e.from === sel || e.to === sel) ? "hl" : ""}" data-i="${i}"/>`;
   }).join("");
   root.querySelector("#dx-zoom").textContent = Math.round(zoom * 100) + "%";
@@ -364,8 +364,8 @@ function openSelector(st) {
       if (!items.length && !offs.length) return "";
       return `${gname ? `<div class="dx-bg">${esc(gname)}</div>` : ""}${gname ? items.map(item).join("") + offs.map(off).join("") : offs.map(off).join("") + items.map(item).join("")}`;
     }).join("");
-  pop.innerHTML = `<div class="dx-pop-in"><div class="dx-search">${svg("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", 14)}<input id="dx-q" placeholder="ノード、Agent、人間、ナレッジを検索" value="${esc(q)}"></div>
-    <div class="dx-tabs"><button data-tab="block" class="${tab === "block" ? "on" : ""}">ブロック</button><button data-tab="tool" class="${tab === "tool" ? "on" : ""}">ツール</button><button class="dx-x" data-x aria-label="閉じる">${svg("M6 6l12 12M18 6L6 18")}</button></div>
+  pop.innerHTML = `<div class="dx-pop-in"><div class="dx-tabs"><button data-tab="block" class="${tab === "block" ? "on" : ""}">ブロック</button><button data-tab="tool" class="${tab === "tool" ? "on" : ""}">ツール</button><button class="dx-x" data-x aria-label="閉じる">${svg("M6 6l12 12M18 6L6 18")}</button></div>
+    <div class="dx-search">${svg("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4", 14)}<input id="dx-q" placeholder="ノード、Agent、人間、ナレッジを検索" value="${esc(q)}"></div>
     <div class="dx-blist">${body || `<div class="dx-empty" style="padding:16px">見つかりません</div>`}</div></div>`;
   const inp = pop.querySelector("#dx-q"); inp.oninput = () => { st.q = inp.value; openSelector(st); const i = root.querySelector("#dx-q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
   pop.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { st.tab = b.dataset.tab; openSelector(st); }));
