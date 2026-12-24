@@ -1,6 +1,6 @@
 // 資格note Web — ビルドなしの1ページアプリ（hashルーティング）
 // 進捗はこのブラウザの localStorage にだけ保存する（ログイン・同期なし）。
-const DATA_V = "20261224d";
+const DATA_V = "20261224e";
 const STORE_KEY = "shikakunote.web.v1";
 const INTERVALS = [1, 3, 7, 14, 30]; // iOS版と同じ間隔反復
 const SET_SIZE = 5;
@@ -83,6 +83,16 @@ function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
   catch { if (!saveWarned) { saveWarned = true; toast("このブラウザに保存できませんでした。プライベートブラウズを解除してください"); } }
 }
+// 学習中の資格（新しく使った順）。外しても記録（S.ex）は消さない
+function myExams() {
+  if (!Array.isArray(S.my)) {
+    const used = Object.keys(S.ex).filter((k) => { const x = S.ex[k]; return x && (Object.keys(x.r || {}).length || (x.lessons || []).length || (x.fav || []).length); });
+    S.my = [...new Set([S.exam, ...used].filter(Boolean))];
+  }
+  if (S.exam && !S.my.includes(S.exam)) S.my.unshift(S.exam);
+  return S.my.filter((k) => EXAMS.some((x) => x.key === k));
+}
+function useExam(k) { myExams(); S.my = [k, ...S.my.filter((x) => x !== k)]; S.exam = k; }
 const exState = (k = S.exam) => (S.ex[k] ||= { r: {}, fav: [], lessons: [], sess: null });
 try { navigator.storage?.persist?.(); } catch {}
 
@@ -452,27 +462,49 @@ function closeExamMenu() {
 function examMenuKey(ev) { if (ev.key === "Escape") { closeExamMenu(); $("#sw")?.focus(); } }
 function toggleExamMenu() {
   if ($("#exam-menu")) return closeExamMenu();
-  const groups = [...new Set(EXAMS.map((x) => x.group))];
   const bg = document.createElement("div"); bg.id = "exam-menu-bg"; bg.className = "menu-bg";
   const m = document.createElement("div"); m.id = "exam-menu"; m.className = "exam-menu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", "資格の一覧");
-  m.innerHTML = `<p class="exam-menu-h">資格を切り替える</p>${groups.map((g) => `<p class="exam-menu-g">${esc(g)}</p>${EXAMS.filter((x) => x.group === g).map((x) => `
-    <button class="exam-menu-i" role="menuitem" data-mk="${x.key}" ${S.exam === x.key ? 'aria-current="true"' : ""}>
-      <img src="exams/${x.key}.png" alt="" width="34" height="34" loading="lazy">
-      <span class="exam-menu-t"><b>${esc(x.examShortName)}</b><span class="cap">${x.questionCount}問・レッスン${x.lessonCount}本</span></span>
-      ${S.exam === x.key ? `<span class="tag green">学習中</span>` : ""}
-    </button>`).join("")}`).join("")}`;
   document.body.append(bg, m);
   $("#sw").setAttribute("aria-expanded", "true");
   bg.addEventListener("click", closeExamMenu);
   document.addEventListener("keydown", examMenuKey);
+  drawExamMenu(false);
+  (m.querySelector('[aria-current="true"]') || m.querySelector("[data-mk]"))?.focus({ preventScroll: true });
+}
+function drawExamMenu(edit) {
+  const m = $("#exam-menu"); if (!m) return;
+  const mine = myExams(), byKey = (k) => EXAMS.find((x) => x.key === k);
+  const row = (x, inMine) => `
+    <div class="exam-menu-row">
+      <button class="exam-menu-i" role="menuitem" data-mk="${x.key}" ${S.exam === x.key ? 'aria-current="true"' : ""}>
+        <img src="exams/${x.key}.png" alt="" width="34" height="34" loading="lazy">
+        <span class="exam-menu-t"><b>${esc(x.examShortName)}</b><span class="cap">${x.questionCount}問・レッスン${x.lessonCount}本</span></span>
+        ${S.exam === x.key && !edit ? `<span class="tag green">いま</span>` : ""}
+      </button>
+      ${edit && inMine ? (S.exam === x.key ? `<span class="cap exam-menu-note">表示中</span>` : `<button class="exam-menu-rm" data-rm="${x.key}" aria-label="${esc(x.examShortName)}を学習中から外す">外す</button>`) : ""}
+    </div>`;
+  const others = EXAMS.filter((x) => !mine.includes(x.key));
+  const groups = [...new Set(others.map((x) => x.group))];
+  m.innerHTML = `
+    <div class="exam-menu-head"><p class="exam-menu-h">学習中<span class="exam-menu-n">${mine.length}</span></p>
+      ${mine.length > 1 || edit ? `<button class="exam-menu-edit" id="mEdit">${edit ? "完了" : "整理する"}</button>` : ""}</div>
+    ${edit ? `<p class="cap exam-menu-tip">外しても、解いた記録は消えません。もう一度えらぶと戻ります。</p>` : ""}
+    ${mine.map((k) => row(byKey(k), true)).join("")}
+    ${edit ? "" : `<p class="exam-menu-h exam-menu-h2">ほかの資格</p>${groups.map((g) => `<p class="exam-menu-g">${esc(g)}</p>${others.filter((x) => x.group === g).map((x) => row(x, false)).join("")}`).join("")}`}`;
+  $("#mEdit")?.addEventListener("click", () => drawExamMenu(!edit));
+  m.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => {
+    S.my = myExams().filter((k) => k !== b.dataset.rm); save(); vibrate();
+    toast(`${byKey(b.dataset.rm).examShortName} を学習中から外しました`);
+    drawExamMenu(true);
+  }));
   m.querySelectorAll("[data-mk]").forEach((b) => b.addEventListener("click", () => {
-    const k = b.dataset.mk; closeExamMenu();
+    const k = b.dataset.mk;
+    if (edit) return;
+    closeExamMenu();
     if (k === S.exam) return;
-    S.exam = k; save(); vibrate(); toast(`${EXAMS.find((x) => x.key === k).examShortName} に切り替えました`);
+    useExam(k); save(); vibrate(); toast(`${byKey(k).examShortName} に切り替えました`);
     go("#/home");
   }));
-  (m.querySelector('[aria-current="true"]') || m.querySelector("[data-mk]"))?.focus({ preventScroll: true });
-  m.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "center" });
 }
 window.addEventListener("hashchange", closeExamMenu);
 function tabbar(cur) {
@@ -501,7 +533,7 @@ function viewPick() {
       </button>`).join("")}</div>`).join("")}
     <p class="foot">各試験の名称は各実施団体の商標です。本サービスは非公式の学習支援ツールで、問題はすべてオリジナルです。</p>`);
   $("#main").querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => {
-    const first = !S.onboarded; S.exam = b.dataset.k; S.onboarded = true; save(); vibrate();
+    const first = !S.onboarded; useExam(b.dataset.k); S.onboarded = true; save(); vibrate();
     go(first ? "#/quiz/mix" : "#/home");   // 初回は資格を選んだらすぐ5問へ
   }));
 }
